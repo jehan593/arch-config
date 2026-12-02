@@ -102,7 +102,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=$BINARY_PATH -c $CONF_DEST
+ExecStart=$BINARY_PATH -s -c $CONF_DEST
 Restart=always
 RestartSec=5
 
