@@ -7,7 +7,6 @@
     "DisableRemoteImprovements": true,
     "OverrideFirstRunPage": "",
     "OverridePostUpdatePage": "",
-    "PasswordManagerEnabled": false,
     "UserMessaging": {
         "ExtensionRecommendations": false,
         "FeatureRecommendations": false,
