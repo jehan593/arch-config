@@ -5,6 +5,7 @@
     "ManualAppUpdateOnly": true,
     "DisableFirefoxStudies": true,
     "DisableRemoteImprovements": true,
+    "NetworkPrediction": false,
     "OverrideFirstRunPage": "",
     "OverridePostUpdatePage": "",
     "UserMessaging": {
