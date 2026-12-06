@@ -13,4 +13,5 @@ CLONE_REPOS=(
     "https://github.com/jehan593/webtime-tracker|~/browser-extensions"
     "https://github.com/jehan593/refocus|~/browser-extensions"
     "https://github.com/jehan593/link-cleaner|~/browser-extensions"
+    "https://github.com/jehan593/extension-manager|~/browser-extensions"
 )
