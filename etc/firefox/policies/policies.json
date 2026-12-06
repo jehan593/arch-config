@@ -2,11 +2,49 @@
   "policies": {
     "DisableTelemetry": true,
     "DisableFeedbackCommands": true,
-    "ExtensionUpdate": false,
     "ManualAppUpdateOnly": true,
     "DisableFirefoxStudies": true,
+    "DisableRemoteImprovements": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "PasswordManagerEnabled": false,
+    "UserMessaging": {
+        "ExtensionRecommendations": false,
+        "FeatureRecommendations": false,
+        "FirefoxLabs": false,
+        "Locked": true,
+        "MoreFromMozilla": false,
+        "SkipOnboarding": true,
+        "UrlbarInterventions": false,
+        "WhatsNew": false
+      },
+    "SearchEngines": {
+        "Default": "Google",
+        "Remove": [
+          "Bing",
+          "Perplexity",
+          "Reddit",
+          "Wikipedia (en)",
+          "eBay"
+        ]
+      },
+    "FirefoxHome": {
+        "Highlights": false,
+        "Locked": true,
+        "Pocket": false,
+        "Snippets": false,
+        "SponsoredPocket": false,
+        "SponsoredStories": false,
+        "SponsoredTopSites": false,
+        "Stories": false,
+        "Weather": false,
+        "Widgets": {
+          "Enabled": false
+        }
+    },
     "FirefoxSuggest": {
-      "ImproveSuggest": false
+      "ImproveSuggest": false,
+      "SponsoredSuggestions": false
     },
     "NoDefaultBookmarks": true,
     "ExtensionSettings": {
