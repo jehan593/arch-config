@@ -1,4 +1,6 @@
 # Core Setup & Environment
+# Read by the T3 Code desktop app from the login shell, so it must sit above the early return below.
+export T3CODE_TELEMETRY_ENABLED=false
 [[ $- != *i* ]] && return
 
 if [[ "$(tty)" == /dev/tty* ]]; then

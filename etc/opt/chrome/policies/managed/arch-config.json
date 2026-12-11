@@ -3,5 +3,8 @@
   "UserFeedbackAllowed": false,
   "SafeBrowsingSurveysEnabled": false,
   "ShoppingListEnabled": false,
-  "PromotionsEnabled": false
+  "PromotionsEnabled": false,
+  "MetricsReportingEnabled": false,
+  "UrlKeyedAnonymizedDataCollectionEnabled": false,
+  "DomainReliabilityAllowed": false
 }
