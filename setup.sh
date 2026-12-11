@@ -12,6 +12,7 @@ source "$DOTDIR/helpers/pkg-list.sh"
 source "$DOTDIR/helpers/theme-settings.sh"
 source "$DOTDIR/helpers/repo-list.sh"
 source "$DOTDIR/helpers/link-helpers.sh"
+source "$DOTDIR/helpers/config-merge.sh"
 
 # ==============================================================================
 # START
@@ -115,6 +116,20 @@ _etc_file_action() {
     printfc "$GREEN" "Installed policy: %s" "$dest"
 }
 _each_etc_file
+
+# ==============================================================================
+# 5b. CONFIG MERGES
+# ==============================================================================
+
+printfc "$BLUE" "\n>Merging App Config Keys\n"
+
+while IFS='|' read -r name path status; do
+    case "$status" in
+        changed)   printfc "$GREEN" "Updated %s: %s" "$name" "${path/#$HOME/\~}" ;;
+        unchanged) printfc "$GREEN" "Already set: %s" "$name" ;;
+        *)         printfc "$RED" "%s (%s): %s" "$name" "${path/#$HOME/\~}" "$status" ;;
+    esac
+done < <(_set_config_merges)
 
 # ==============================================================================
 # 6. AUR HELPER (yay)

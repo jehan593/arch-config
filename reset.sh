@@ -12,6 +12,7 @@ source "$DOTDIR/helpers/pkg-list.sh"
 source "$DOTDIR/helpers/theme-settings.sh"
 source "$DOTDIR/helpers/repo-list.sh"
 source "$DOTDIR/helpers/link-helpers.sh"
+source "$DOTDIR/helpers/config-merge.sh"
 
 if [[ "$EUID" -eq 0 ]]; then
     printfc "$RED" "Do not run this script as root."
@@ -106,6 +107,20 @@ _etc_file_action() {
     fi
 }
 _each_etc_file
+
+# ==============================================================================
+# 4b. RESTORE CONFIG MERGES
+# ==============================================================================
+
+printfc "$BLUE" "\n>Restoring App Config Keys\n"
+
+while IFS='|' read -r name path status; do
+    case "$status" in
+        restored) printfc "$GREEN" "Restored original: %s" "${path/#$HOME/\~}" ;;
+        none)     printfc "$YELLOW" "No backup, left as is: %s" "${path/#$HOME/\~}" ;;
+        *)        printfc "$RED" "Failed to restore %s: %s" "$name" "${path/#$HOME/\~}" ;;
+    esac
+done < <(_restore_config_merges)
 
 # ==============================================================================
 # 5. REMOVE SUDOERS RULE
