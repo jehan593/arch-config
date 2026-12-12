@@ -37,6 +37,7 @@ _strip_jsonc() {
 _set_jsonc_settings() {
     local path="$1" settings="$2" stripped k sub want cur
     local -a lines=() edits=()
+    [[ -f "$path" ]] || return 1
     stripped="$(_strip_jsonc < "$path")"
     jq -e . >/dev/null 2>&1 <<< "$stripped" || return 1
     mapfile -t lines < "$path"
@@ -113,8 +114,11 @@ _set_jsonc_settings() {
 
 # Echoes "changed" or "unchanged". Plain JSON is merged and rewritten. A file
 # with // comments goes through _set_jsonc_settings so the comments survive.
+# Returns 2 when jq is missing, so the caller can report that instead of
+# blaming the file's contents.
 _set_json_settings() {
     local path="$1" settings="$2" current merged
+    command -v jq >/dev/null 2>&1 || return 2
     if [[ -f "$path" ]]; then current="$(cat "$path")"; else current="{}"; fi
     [[ -z "${current//[[:space:]]/}" ]] && current="{}"
 
@@ -179,14 +183,16 @@ _set_toml_key() {
 
 # Echoes "name|path|changed|unchanged|error" per target.
 _set_config_merges() {
-    local name path format settings status tmp kv
+    local name path format settings status tmp kv rc
     while IFS='|' read -r name path format settings; do
         if [[ "$format" == "json" ]]; then
-            if status="$(_set_json_settings "$path" "$settings")"; then
-                echo "$name|$path|$status"
-            else
-                echo "$name|$path|error: wrong existing value or invalid JSON, edit by hand"
-            fi
+            status="$(_set_json_settings "$path" "$settings")"
+            rc=$?
+            case "$rc" in
+                0) echo "$name|$path|$status" ;;
+                2) echo "$name|$path|error: jq not installed, cannot merge JSON" ;;
+                *) echo "$name|$path|error: wrong existing value or invalid JSON, edit by hand" ;;
+            esac
             continue
         fi
 

@@ -118,20 +118,6 @@ _etc_file_action() {
 _each_etc_file
 
 # ==============================================================================
-# 5b. CONFIG MERGES
-# ==============================================================================
-
-printfc "$BLUE" "\n>Merging App Config Keys\n"
-
-while IFS='|' read -r name path status; do
-    case "$status" in
-        changed)   printfc "$GREEN" "Updated %s: %s" "$name" "${path/#$HOME/\~}" ;;
-        unchanged) printfc "$GREEN" "Already set: %s" "$name" ;;
-        *)         printfc "$RED" "%s (%s): %s" "$name" "${path/#$HOME/\~}" "$status" ;;
-    esac
-done < <(_set_config_merges)
-
-# ==============================================================================
 # 6. AUR HELPER (yay)
 # ==============================================================================
 
@@ -203,6 +189,21 @@ printfc "$YELLOW" "Updating tldr pages..."
 tldr --update \
     && printfc "$GREEN" "tldr pages updated." \
     || printfc "$RED" "Failed to update tldr pages."
+
+# ==============================================================================
+# 8b. CONFIG MERGES
+# ==============================================================================
+
+# Runs after dependencies so jq (from DEPENDENCIES) exists to merge JSON.
+printfc "$BLUE" "\n>Merging App Config Keys\n"
+
+while IFS='|' read -r name path status; do
+    case "$status" in
+        changed)   printfc "$GREEN" "Updated %s: %s" "$name" "${path/#$HOME/\~}" ;;
+        unchanged) printfc "$GREEN" "Already set: %s" "$name" ;;
+        *)         printfc "$RED" "%s (%s): %s" "$name" "${path/#$HOME/\~}" "$status" ;;
+    esac
+done < <(_set_config_merges)
 
 # ==============================================================================
 # 9. PASSWORDLESS updatedb
