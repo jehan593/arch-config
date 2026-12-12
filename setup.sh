@@ -245,7 +245,10 @@ done < <(_set_config_merges)
 printfc "$BLUE" "\n>Passwordless updatedb\n"
 
 SUDOERS_FILE="/etc/sudoers.d/updatedb-nopasswd"
-if [[ ! -f "$SUDOERS_FILE" ]]; then
+# /etc/sudoers.d is 0750 root:root, so an unprivileged -f test always fails.
+if sudo test -f "$SUDOERS_FILE"; then
+    printfc "$GREEN" "Sudoers rule already exists."
+else
     SUDOERS_TMP="${SUDOERS_FILE}.tmp"
     echo "$USER ALL=(ALL) NOPASSWD: /usr/bin/updatedb" | sudo tee "$SUDOERS_TMP" > /dev/null
     if visudo_out=$(sudo visudo -c -f "$SUDOERS_TMP" 2>&1); then
@@ -257,8 +260,6 @@ if [[ ! -f "$SUDOERS_FILE" ]]; then
         printfc "$RED" "Sudoers validation failed — skipping passwordless updatedb."
         [[ -n "$visudo_out" ]] && printfc "$RED" "%s" "$visudo_out"
     fi
-else
-    printfc "$GREEN" "Sudoers rule already exists."
 fi
 
 # ==============================================================================
@@ -268,7 +269,10 @@ fi
 printfc "$BLUE" "\n>Sudoers pwfeedback\n"
 
 SUDOERS_PWFEEDBACK="/etc/sudoers.d/pwfeedback"
-if [[ ! -f "$SUDOERS_PWFEEDBACK" ]]; then
+# /etc/sudoers.d is 0750 root:root, so an unprivileged -f test always fails.
+if sudo test -f "$SUDOERS_PWFEEDBACK"; then
+    printfc "$GREEN" "Sudoers pwfeedback already exists."
+else
     SUDOERS_PWFEEDBACK_TMP="${SUDOERS_PWFEEDBACK}.tmp"
     echo 'Defaults pwfeedback' | sudo tee "$SUDOERS_PWFEEDBACK_TMP" > /dev/null
     if visudo_out=$(sudo visudo -c -f "$SUDOERS_PWFEEDBACK_TMP" 2>&1); then
@@ -280,8 +284,6 @@ if [[ ! -f "$SUDOERS_PWFEEDBACK" ]]; then
         printfc "$RED" "Sudoers validation failed — skipping pwfeedback."
         [[ -n "$visudo_out" ]] && printfc "$RED" "%s" "$visudo_out"
     fi
-else
-    printfc "$GREEN" "Sudoers pwfeedback already exists."
 fi
 
 # ==============================================================================

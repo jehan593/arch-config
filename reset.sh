@@ -153,7 +153,8 @@ done < <(_restore_config_merges)
 printfc "$BLUE" "\n>Passwordless updatedb\n"
 
 SUDOERS_FILE="/etc/sudoers.d/updatedb-nopasswd"
-if [[ -f "$SUDOERS_FILE" ]]; then
+# /etc/sudoers.d is 0750 root:root, so an unprivileged -f test always fails.
+if sudo test -f "$SUDOERS_FILE"; then
     sudo rm -f "$SUDOERS_FILE"
     printfc "$GREEN" "Removed sudoers rule."
 else
@@ -167,7 +168,8 @@ fi
 printfc "$BLUE" "\n>Sudoers pwfeedback\n"
 
 SUDOERS_PWFEEDBACK="/etc/sudoers.d/pwfeedback"
-if [[ -f "$SUDOERS_PWFEEDBACK" ]]; then
+# /etc/sudoers.d is 0750 root:root, so an unprivileged -f test always fails.
+if sudo test -f "$SUDOERS_PWFEEDBACK"; then
     sudo rm -f "$SUDOERS_PWFEEDBACK"
     printfc "$GREEN" "Removed sudoers pwfeedback."
 else
