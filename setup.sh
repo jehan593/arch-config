@@ -248,13 +248,14 @@ SUDOERS_FILE="/etc/sudoers.d/updatedb-nopasswd"
 if [[ ! -f "$SUDOERS_FILE" ]]; then
     SUDOERS_TMP="${SUDOERS_FILE}.tmp"
     echo "$USER ALL=(ALL) NOPASSWD: /usr/bin/updatedb" | sudo tee "$SUDOERS_TMP" > /dev/null
-    if sudo visudo -c -f "$SUDOERS_TMP" &>/dev/null; then
+    if visudo_out=$(sudo visudo -c -f "$SUDOERS_TMP" 2>&1); then
         sudo mv "$SUDOERS_TMP" "$SUDOERS_FILE"
         sudo chmod 440 "$SUDOERS_FILE"
         printfc "$GREEN" "Sudoers rule added for updatedb."
     else
         sudo rm -f "$SUDOERS_TMP"
         printfc "$RED" "Sudoers validation failed — skipping passwordless updatedb."
+        [[ -n "$visudo_out" ]] && printfc "$RED" "%s" "$visudo_out"
     fi
 else
     printfc "$GREEN" "Sudoers rule already exists."
@@ -270,13 +271,14 @@ SUDOERS_PWFEEDBACK="/etc/sudoers.d/pwfeedback"
 if [[ ! -f "$SUDOERS_PWFEEDBACK" ]]; then
     SUDOERS_PWFEEDBACK_TMP="${SUDOERS_PWFEEDBACK}.tmp"
     echo 'Defaults pwfeedback' | sudo tee "$SUDOERS_PWFEEDBACK_TMP" > /dev/null
-    if sudo visudo -c -f "$SUDOERS_PWFEEDBACK_TMP" &>/dev/null; then
+    if visudo_out=$(sudo visudo -c -f "$SUDOERS_PWFEEDBACK_TMP" 2>&1); then
         sudo mv "$SUDOERS_PWFEEDBACK_TMP" "$SUDOERS_PWFEEDBACK"
         sudo chmod 440 "$SUDOERS_PWFEEDBACK"
         printfc "$GREEN" "Sudoers pwfeedback enabled."
     else
         sudo rm -f "$SUDOERS_PWFEEDBACK_TMP"
         printfc "$RED" "Sudoers validation failed — skipping pwfeedback."
+        [[ -n "$visudo_out" ]] && printfc "$RED" "%s" "$visudo_out"
     fi
 else
     printfc "$GREEN" "Sudoers pwfeedback already exists."
