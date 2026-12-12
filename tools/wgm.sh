@@ -87,8 +87,13 @@ _warp_generate() {
     mv "$WARP_DIR/wgcf-profile.conf" "$WARP_CONF"
     chmod 600 "$WARP_CONF"
 
-    _wgm_dns_to_resolved "$WARP_CONF"
-    printfc "$NORD_GREEN" "DNS routed through systemd-resolved"
+    if _wgm_dns_to_resolved "$WARP_CONF"; then
+        printfc "$NORD_GREEN" "DNS routed through systemd-resolved"
+        _wgm_resolved_is_stub_resolver || \
+            printfc "$NORD_YELLOW" "Note: /etc/resolv.conf does not use 127.0.0.53, DNS bypasses the tunnel"
+    else
+        printfc "$NORD_YELLOW" "systemd-resolved unavailable, DNS left untunneled"
+    fi
 
     local endpoint_ip
     endpoint_ip=$(getent ahostsv4 engage.cloudflareclient.com | awk '{print $1}' | head -n1)
@@ -142,11 +147,21 @@ wgm_on() {
     fi
     chmod 600 "$WG_DIR/$name.conf"
 
-    if systemctl enable --now "wg-quick@$name"; then
+    if systemctl enable --now "wg-quick@$name" &>/dev/null; then
         printfc "$NORD_GREEN" "Connected"
-    else
-        printfc "$NORD_RED" "Connection failed"
+        return 0
     fi
+
+    printfc "$NORD_RED" "Connection failed"
+
+    local reason
+    reason=$(journalctl -u "wg-quick@$name" --no-pager -o cat -n 30 2>/dev/null | grep -v '^\[#\]' | grep -v '^$' | tail -n 1)
+    [[ -n "$reason" ]] && printfc "$NORD_SNOW_1" "%s" "$reason"
+
+    # Left enabled, a failed unit retries at every boot.
+    systemctl disable "wg-quick@$name" &>/dev/null
+    systemctl reset-failed "wg-quick@$name" &>/dev/null
+    return 1
 }
 
 wgm_off() {
@@ -199,7 +214,13 @@ wgm_add() {
         return 1
     fi
     chmod 600 "$dest"
-    _wgm_dns_to_resolved "$dest"
+    if _wgm_dns_to_resolved "$dest"; then
+        printfc "$NORD_GREEN" "DNS routed through systemd-resolved"
+        _wgm_resolved_is_stub_resolver || \
+            printfc "$NORD_YELLOW" "Note: /etc/resolv.conf does not use 127.0.0.53, DNS bypasses the tunnel"
+    else
+        printfc "$NORD_YELLOW" "systemd-resolved unavailable, DNS left untunneled"
+    fi
     printfc "$NORD_GREEN" "Profile added"
     printfc "$NORD_SNOW_1" "Path: %s" "$dest"
 }

@@ -48,6 +48,30 @@ else
 fi
 
 # ==============================================================================
+# 1b. SYSTEMD-RESOLVED
+# ==============================================================================
+
+# Only undone when setup.sh replaced /etc/resolv.conf, so a resolver that was
+# already in use before setup is left alone.
+printfc "$BLUE" "\n>systemd-resolved\n"
+
+RESOLV_CONF="/etc/resolv.conf"
+if [[ -f "$RESOLV_CONF.arch-config.bak" ]]; then
+    if sudo mv -f "$RESOLV_CONF.arch-config.bak" "$RESOLV_CONF"; then
+        printfc "$GREEN" "Restored original /etc/resolv.conf"
+    else
+        printfc "$RED" "Failed to restore /etc/resolv.conf"
+    fi
+    if sudo systemctl disable --now systemd-resolved &>/dev/null; then
+        printfc "$GREEN" "Disabled systemd-resolved."
+    else
+        printfc "$RED" "Failed to disable systemd-resolved."
+    fi
+else
+    printfc "$YELLOW" "/etc/resolv.conf not replaced by setup, leaving systemd-resolved as is."
+fi
+
+# ==============================================================================
 # 2. HOME FILES
 # ==============================================================================
 

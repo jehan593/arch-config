@@ -58,6 +58,39 @@ else
 fi
 
 # ==============================================================================
+# 1b. SYSTEMD-RESOLVED
+# ==============================================================================
+
+# wgm routes tunnel DNS through systemd-resolved, which Arch leaves disabled.
+printfc "$BLUE" "\n>systemd-resolved\n"
+
+RESOLV_CONF="/etc/resolv.conf"
+if ! systemctl is-active --quiet systemd-resolved; then
+    if sudo systemctl enable --now systemd-resolved; then
+        printfc "$GREEN" "systemd-resolved enabled."
+    else
+        printfc "$RED" "Failed to enable systemd-resolved."
+    fi
+else
+    printfc "$GREEN" "systemd-resolved already running."
+fi
+
+# Point glibc at resolved so the tunnel's ~. domain routing actually applies.
+# Skipped when resolved is down, since a stub symlink would then break DNS.
+if ! systemctl is-active --quiet systemd-resolved; then
+    printfc "$YELLOW" "systemd-resolved not running, leaving /etc/resolv.conf alone."
+elif grep -qs '^nameserver 127\.0\.0\.53$' "$RESOLV_CONF"; then
+    printfc "$GREEN" "/etc/resolv.conf already points at systemd-resolved."
+else
+    [[ -f "$RESOLV_CONF.arch-config.bak" ]] || sudo cp -p "$RESOLV_CONF" "$RESOLV_CONF.arch-config.bak"
+    if sudo ln -sf ../run/systemd/resolve/stub-resolv.conf "$RESOLV_CONF"; then
+        printfc "$GREEN" "/etc/resolv.conf linked to systemd-resolved (backup: %s.arch-config.bak)" "$RESOLV_CONF"
+    else
+        printfc "$RED" "Failed to link /etc/resolv.conf to systemd-resolved."
+    fi
+fi
+
+# ==============================================================================
 # 2. USER CONFIG DIRECTORY
 # ==============================================================================
 
