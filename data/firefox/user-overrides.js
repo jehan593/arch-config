@@ -4,5 +4,5 @@
 // user_pref("browser.startup.homepage", "about:blank");
 user_pref("media.peerconnection.enabled", false);
 user_pref("network.proxy.failover_direct", false);
-user_pref("network.http.http3.enable", false);
 user_pref("network.proxy.allow_bypass", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
