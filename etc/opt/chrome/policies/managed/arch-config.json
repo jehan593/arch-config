@@ -6,5 +6,6 @@
   "PromotionsEnabled": false,
   "MetricsReportingEnabled": false,
   "UrlKeyedAnonymizedDataCollectionEnabled": false,
-  "DomainReliabilityAllowed": false
+  "DomainReliabilityAllowed": false,
+  "DnsOverHttpsMode": "automatic"
 }
