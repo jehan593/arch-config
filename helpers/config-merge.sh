@@ -13,9 +13,11 @@
 _config_merge_targets() {
     cat <<EOF
 OpenCode|$HOME/.config/opencode/opencode.jsonc|json|{"update":"disable","share":"disabled"}
+OpenCode CLI|$HOME/.config/opencode/cli.json|json|{"theme":{"name":"nord","mode":"system"}}
 Antigravity CLI|$HOME/.gemini/antigravity-cli/settings.json|json|{"showTips":false,"showFeedbackSurvey":false}
-Codex|$HOME/.codex/config.toml|toml|check_for_update_on_startup=false analytics.enabled=false feedback.enabled=false
-Zed|$HOME/.config/zed/settings.json|json|{"telemetry":{"diagnostics":false,"metrics":false}}
+Codex|$HOME/.codex/config.toml|toml|check_for_update_on_startup=false analytics.enabled=false feedback.enabled=false tui.theme="nord"
+T3 Code|$HOME/.t3/userdata/client-settings.json|json|{"browserDefaultAppearance":"system","appearanceContrast":100,"fontSizeInterface":15,"fontSizePrompt":14,"fontSizeCode":12,"fontSizeTerminal":12,"fontFamilySans":"MartianMono Nerd Font","fontFamilyCode":"MartianMono Nerd Font Mono","fontFamilyComposer":"","fontFamilyTerminal":"","fontSmoothing":true}
+Zed|$HOME/.config/zed/settings.json|json|{"ui_font_family":"MartianMono Nerd Font","buffer_font_family":"MartianMono Nerd Font","markdown_preview":{"font_family":"MartianMono Nerd Font Mono"},"terminal":{"font_family":"MartianMono Nerd Font Mono"},"ui_font_size":14.0,"buffer_font_size":12.0,"theme":{"mode":"dark","light":"Nord Light","dark":"Nord Dark"},"telemetry":{"diagnostics":false,"metrics":false}}
 EOF
 }
 

@@ -104,6 +104,9 @@ missing.
 - **Media**: mpv (`mpv.conf`, `input.conf`, `scripts/hold-space-2x.lua`)
 - **Maintenance**: Topgrade (`topgrade.toml`)
 - **Browser policy**: Brave, Chrome, Firefox (telemetry/tracking disabled,
-  uBlock Origin pinned), VS Code — installed system-wide via `etc/`
+  uBlock Origin and the Nord theme pinned), VS Code — installed system-wide via
+  `etc/`
 - **Firefox prefs**: [Betterfox](https://github.com/yokoffing/Betterfox)
   baseline, pruned/extended by `data/firefox/` and applied by `upf`
+- **App config**: Nord themes for Codex, OpenCode CLI, T3 Code and Zed, plus
+  MartianMono fonts in T3 Code/Zed — merged into existing config by `setup.sh`

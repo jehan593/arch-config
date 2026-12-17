@@ -51,6 +51,10 @@
       "uBlock0@raymondhill.net": {
         "installation_mode": "normal_installed",
         "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
+      },
+      "{f4c9e1d6-6630-4600-ad50-d223eab7f3e7}": {
+        "installation_mode": "normal_installed",
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/nord-firefox/latest.xpi"
       }
     }
   }

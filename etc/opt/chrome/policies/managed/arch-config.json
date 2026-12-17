@@ -7,5 +7,11 @@
   "MetricsReportingEnabled": false,
   "UrlKeyedAnonymizedDataCollectionEnabled": false,
   "DomainReliabilityAllowed": false,
-  "DnsOverHttpsMode": "automatic"
+  "DnsOverHttpsMode": "automatic",
+  "ExtensionSettings": {
+    "abehfkkfjlplnjadfcjiflnejblfmmpj": {
+      "installation_mode": "normal_installed",
+      "update_url": "https://clients2.google.com/service/update2/crx"
+    }
+  }
 }

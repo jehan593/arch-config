@@ -13,6 +13,7 @@ source "$DOTDIR/helpers/theme-settings.sh"
 source "$DOTDIR/helpers/repo-list.sh"
 source "$DOTDIR/helpers/link-helpers.sh"
 source "$DOTDIR/helpers/config-merge.sh"
+source "$DOTDIR/helpers/t3-theme-helper.sh"
 
 if [[ "$EUID" -eq 0 ]]; then
     printfc "$RED" "Do not run this script as root."
@@ -145,6 +146,20 @@ while IFS='|' read -r name path status; do
         *)        printfc "$RED" "Failed to restore %s: %s" "$name" "${path/#$HOME/\~}" ;;
     esac
 done < <(_restore_config_merges)
+
+# ==============================================================================
+# 4c. RESTORE T3 CODE NORD THEME
+# ==============================================================================
+
+printfc "$BLUE" "\n>T3 Code Nord Theme\n"
+
+_t3_theme_set_paths "$DOTDIR" "$HOME"
+IFS='|' read -r name path status < <(_restore_t3_theme)
+case "$status" in
+    restored) printfc "$GREEN" "Restored %s: %s" "$name" "${path/#$HOME/\~}" ;;
+    none)     printfc "$YELLOW" "No theme backup, left as is: %s" "${path/#$HOME/\~}" ;;
+    *)        printfc "$RED" "Failed to restore %s: %s" "$name" "$status" ;;
+esac
 
 # ==============================================================================
 # 5. REMOVE SUDOERS RULE

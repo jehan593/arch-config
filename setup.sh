@@ -13,6 +13,7 @@ source "$DOTDIR/helpers/theme-settings.sh"
 source "$DOTDIR/helpers/repo-list.sh"
 source "$DOTDIR/helpers/link-helpers.sh"
 source "$DOTDIR/helpers/config-merge.sh"
+source "$DOTDIR/helpers/t3-theme-helper.sh"
 
 # ==============================================================================
 # START
@@ -237,6 +238,20 @@ while IFS='|' read -r name path status; do
         *)         printfc "$RED" "%s (%s): %s" "$name" "${path/#$HOME/\~}" "$status" ;;
     esac
 done < <(_set_config_merges)
+
+# ==============================================================================
+# 8c. T3 CODE NORD THEME
+# ==============================================================================
+
+printfc "$BLUE" "\n>T3 Code Nord Theme\n"
+
+_t3_theme_set_paths "$DOTDIR" "$HOME"
+IFS='|' read -r name path status < <(_set_t3_theme)
+case "$status" in
+    changed)   printfc "$GREEN" "Set %s: %s" "$name" "${path/#$HOME/\~}" ;;
+    unchanged) printfc "$GREEN" "Already set: %s" "$name" ;;
+    *)         printfc "$RED" "%s: %s" "$name" "$status" ;;
+esac
 
 # ==============================================================================
 # 9. PASSWORDLESS updatedb

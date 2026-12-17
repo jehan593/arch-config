@@ -18,5 +18,11 @@
   "UserFeedbackAllowed": false,
   "DomainReliabilityAllowed": false,
   "PromotionsEnabled": false,
-  "SafeBrowsingSurveysEnabled": false
+  "SafeBrowsingSurveysEnabled": false,
+  "ExtensionSettings": {
+    "abehfkkfjlplnjadfcjiflnejblfmmpj": {
+      "installation_mode": "normal_installed",
+      "update_url": "https://clients2.google.com/service/update2/crx"
+    }
+  }
 }
