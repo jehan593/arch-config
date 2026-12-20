@@ -408,6 +408,42 @@ else
     printfc "$RED" "Failed to configure the Cinnamon desktop portal backend."
 fi
 
+# Libadwaita/GTK4 apps ignore the system GTK theme by default; symlink the
+# selected theme's gtk-4.0 assets into ~/.config/gtk-4.0 so they follow Nord.
+GTK_THEME="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null | tr -d "'")"
+THEME_GTK4_DIR="/usr/share/themes/${GTK_THEME}/gtk-4.0"
+GTK4_CONFIG_DIR="$HOME/.config/gtk-4.0"
+if [[ -n "$GTK_THEME" && -d "$THEME_GTK4_DIR" ]]; then
+    mkdir -p "$GTK4_CONFIG_DIR"
+    for gtk4_item in gtk.css gtk-dark.css assets; do
+        src="$THEME_GTK4_DIR/$gtk4_item"
+        dest="$GTK4_CONFIG_DIR/$gtk4_item"
+        [[ -e "$src" || -L "$src" ]] || continue
+        if [[ -L "$dest" && "$(readlink -f "$dest")" == "$(readlink -f "$src")" ]]; then
+            printfc "$GREEN" "GTK4 theme %s already linked." "$gtk4_item"
+        elif [[ -e "$dest" && ! -L "$dest" ]]; then
+            backup="$dest.bak.$(date +%s)"
+            if cp -a "$dest" "$backup"; then
+                printfc "$YELLOW" "Backed up existing %s to %s" "$dest" "$backup"
+            else
+                printfc "$RED" "Failed to back up %s, skipping." "$dest"
+                continue
+            fi
+            if ln -sfn "$src" "$dest"; then
+                printfc "$GREEN" "Linked GTK4 theme %s -> %s" "$gtk4_item" "$src"
+            else
+                printfc "$RED" "Failed to link GTK4 theme %s" "$gtk4_item"
+            fi
+        elif ln -sfn "$src" "$dest"; then
+            printfc "$GREEN" "Linked GTK4 theme %s -> %s" "$gtk4_item" "$src"
+        else
+            printfc "$RED" "Failed to link GTK4 theme %s" "$gtk4_item"
+        fi
+    done
+else
+    printfc "$YELLOW" "GTK4 theme directory not found for %s, skipping libadwaita theme links." "${GTK_THEME:-<unset>}"
+fi
+
 if systemctl --user is-active --quiet xdg-desktop-portal.service; then
     if systemctl --user restart xdg-desktop-portal.service; then
         printfc "$GREEN" "Restarted the desktop portal to load its Cinnamon configuration."

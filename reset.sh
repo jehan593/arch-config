@@ -363,6 +363,28 @@ for entry in "${THEME_SETTINGS[@]}"; do
         || printfc "$RED" "Failed to reset %s %s" "$schema" "$key"
 done
 
+# Remove GTK4/libadwaita theme links only if they point to the configured theme.
+GTK_THEME=""
+for entry in "${THEME_SETTINGS[@]}"; do
+    IFS='|' read -r schema key value <<< "$entry"
+    if [[ "$schema" == "org.gnome.desktop.interface" && "$key" == "gtk-theme" ]]; then
+        GTK_THEME="$value"
+        break
+    fi
+done
+THEME_GTK4_DIR="/usr/share/themes/${GTK_THEME}/gtk-4.0"
+GTK4_CONFIG_DIR="$HOME/.config/gtk-4.0"
+if [[ -n "$GTK_THEME" && -d "$THEME_GTK4_DIR" ]]; then
+    for gtk4_item in gtk.css gtk-dark.css assets; do
+        src="$THEME_GTK4_DIR/$gtk4_item"
+        dest="$GTK4_CONFIG_DIR/$gtk4_item"
+        if [[ -L "$dest" && "$(readlink -f "$dest")" == "$(readlink -f "$src")" ]]; then
+            rm -f "$dest"
+            printfc "$GREEN" "Removed GTK4 theme link: %s" "$dest"
+        fi
+    done
+fi
+
 # ==============================================================================
 # 13. OPTIONAL PACKAGE REMOVAL
 # ==============================================================================
