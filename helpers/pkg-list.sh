@@ -9,6 +9,7 @@ DEPENDENCIES=(
     "reflector" "pacman-contrib" "git" "qview"
     "tldr" "topgrade" "ripgrep" "jq"
     "perl-image-exiftool" "smartmontools"
+    "xdg-desktop-portal" "xdg-desktop-portal-gtk"
 )
 
 THEME_PACKAGES=(
