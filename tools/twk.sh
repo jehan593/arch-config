@@ -253,7 +253,6 @@ panel1:right:24:xapp-status@cinnamon.org:4
 panel1:right:25:notifications@cinnamon.org:5
 panel1:right:26:printers@cinnamon.org:6
 panel1:right:27:keyboard@cinnamon.org:8
-panel1:right:28:bluetooth@cinnamon.org:22
 panel1:right:29:network@cinnamon.org:10
 panel1:right:30:sound@cinnamon.org:11
 panel1:right:31:power@cinnamon.org:12
@@ -484,18 +483,8 @@ _twk_apply_cinnamon_setup() {
     _twk_install_pkg velocitty || true
     _twk_install_pkg gnome-calculator || true
     _twk_install_pkg xorg-xkill || true
-    _twk_install_pkg bluez || true
-    _twk_install_pkg blueman || true
     _twk_install_pkg python-xlib || true
     _twk_install_aur_pkg envycontrol || true
-    if pacman -Qi bluez &>/dev/null && ! systemctl is-active --quiet bluetooth.service; then
-        printfc "$NORD_YELLOW" "Starting Bluetooth service..."
-        if sudo systemctl enable --now bluetooth.service; then
-            printfc "$NORD_GREEN" "Bluetooth service enabled"
-        else
-            printfc "$NORD_YELLOW" "Could not enable Bluetooth service"
-        fi
-    fi
 
     if pacman -Qi gnome-terminal &>/dev/null; then
         printfc "$NORD_YELLOW" "Removing gnome-terminal (replaced by velocitty)..."
@@ -510,11 +499,11 @@ _twk_apply_cinnamon_setup() {
 
     # Required Cinnamon applets (from Linux Mint store) when missing.
     # force-quit/separator/systray/xapp-status/keyboard/network/sound/power/
-    # calendar/cornerbar/slideshow/notifications/printers/bluetooth/
+    # calendar/cornerbar/slideshow/notifications/printers/
     # force-quit/grouped-window-list
     # are stock Cinnamon applets.
     local sp
-    for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka envycontrol@zamszowy betterlock force-quit@cinnamon.org bluetooth@cinnamon.org; do
+    for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka envycontrol@zamszowy betterlock force-quit@cinnamon.org; do
         _twk_install_spice applet "$sp" || true
     done
     _twk_patch_system_controls_hibernate || true
@@ -651,7 +640,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_BLUE" "\nPreview: Cinnamon Setup\n"
     printfc "$NORD_SNOW_1" "  - Set panel to top (org.cinnamon panels-enabled)"
     printfc "$NORD_SNOW_1" "  - Set enabled applets to the captured layout/order (removes extra applets; keeps existing instance IDs where present)"
-    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, Bluetooth, AlwaysOn, envycontrol, betterlock"
+    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock"
     printfc "$NORD_SNOW_1" "  - Copy bundled applet configs only when missing (no user-setting overwrite)"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
     printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, python-xlib, and AUR envycontrol if missing"
@@ -659,7 +648,6 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
     printfc "$NORD_SNOW_1" "  - Velocitty: install and select Nord palette"
-    printfc "$NORD_SNOW_1" "  - Add Bluetooth applet and install/enable bluez, blueman, and xorg-xkill"
     printfc "$NORD_SNOW_1" "  - Register ~/Pictures/my-wallpapers, select an image, then enable its 10 min slideshow"
     printfc "$NORD_SNOW_1" "  - Remove Hibernate from the system-controls applet"
 }
