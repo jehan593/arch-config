@@ -139,6 +139,57 @@ PY2
     fi
 }
 
+_twk_set_native_cinnamon_slideshow() {
+    local wallpaper_dir="$1"
+    python3 - "$wallpaper_dir" <<'PY2'
+import pathlib, sys
+
+try:
+    import gi
+    sys.path.insert(0, "/usr/share/cinnamon/cinnamon-settings")
+    import config
+    config.add_private_typelib_path()
+    gi.require_version("CinnamonBg", "1.0")
+    from gi.repository import CinnamonBg, GLib
+except (ImportError, ValueError):
+    raise SystemExit(2)  # Older Cinnamon: use its GSettings slideshow keys.
+
+folder = str(pathlib.Path(sys.argv[1]).resolve())
+source = "directory://" + folder
+bg_list = CinnamonBg.List.new()
+loop = GLib.MainLoop()
+result = {"done": False}
+
+def configure_when_ready():
+    if bg_list.get_n_items() == 0:
+        return True
+    count = 0
+    for item in bg_list:
+        item.props.slideshow_source = source
+        item.props.slideshow = True
+        if item.props.picture_options == "none":
+            item.props.picture_options = "zoom"
+        count += 1
+    bg_list.save()
+    result["done"] = True
+    print(f"Enabled Cinnamon slideshow for {count} monitor(s): {source}")
+    loop.quit()
+    return False
+
+def timeout():
+    if not result["done"]:
+        print("Cinnamon background list did not become ready", file=sys.stderr)
+        loop.quit()
+    return False
+
+GLib.timeout_add(100, configure_when_ready)
+GLib.timeout_add_seconds(15, timeout)
+loop.run()
+raise SystemExit(0 if result["done"] else 1)
+PY2
+    return $?
+}
+
 _twk_resolve_spice_instance() {
     # Print the instance id used for a uuid in the current enabled-applets list.
     # Falls back to the provided default. Never prints an empty string.
@@ -534,7 +585,6 @@ _twk_apply_cinnamon_setup() {
     local wallpaper_dir="$HOME/Pictures/my-wallpapers"
     if mkdir -p "$wallpaper_dir"; then
         _twk_register_wallpaper_folder "$wallpaper_dir" || true
-        _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || true
         _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow delay "10" || true
         local first_wallpaper wallpaper_uri
         first_wallpaper="$(find "$wallpaper_dir" -maxdepth 1 -type f \( \
@@ -547,8 +597,19 @@ import pathlib, sys
 print(pathlib.Path(sys.argv[1]).resolve().as_uri())
 PY2
 )"
-            _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || true
-            _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || true
+            local native_rc=0
+            _twk_set_native_cinnamon_slideshow "$wallpaper_dir" || native_rc=$?
+            if [[ $native_rc -eq 0 ]]; then
+                printfc "$NORD_GREEN" "Applied slideshow through Cinnamon's background API"
+            elif [[ $native_rc -eq 2 ]]; then
+                # Older Cinnamon versions use GSettings directly. Set the initial
+                # image before enabling the legacy slideshow service.
+                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || true
+                _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || true
+                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || true
+            else
+                printfc "$NORD_RED" "Cinnamon's background API could not apply the slideshow"
+            fi
         else
             printfc "$NORD_YELLOW" "No image files found in wallpaper folder; slideshow stays disabled: %s" "$wallpaper_dir"
         fi
