@@ -54,7 +54,8 @@ _twk_install_spice() {
     # Install a Cinnamon spice from the Linux Mint store only when missing.
     local kind="$1" uuid="$2"
     local dest="$HOME/.local/share/cinnamon/${kind}s/$uuid"
-    if [[ -d "$dest" ]]; then
+    local system_dest="/usr/share/cinnamon/${kind}s/$uuid"
+    if [[ -d "$dest" || -d "$system_dest" ]]; then
         printfc "$NORD_SNOW_1" "Spice already present: %s" "$uuid"
         return 0
     fi
@@ -113,6 +114,31 @@ _twk_ensure_gsetting() {
     fi
 }
 
+_twk_register_wallpaper_folder() {
+    local wallpaper_dir="$1"
+    python3 - "$wallpaper_dir" <<'PY2'
+import os, pathlib, sys
+
+folder = str(pathlib.Path(sys.argv[1]).resolve())
+config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+new_path = pathlib.Path(config_home) / "cinnamon" / "backgrounds" / "user-folders.lst"
+old_path = pathlib.Path.home() / ".cinnamon" / "backgrounds" / "user-folders.lst"
+path = new_path if new_path.exists() or not old_path.exists() else old_path
+path.parent.mkdir(parents=True, exist_ok=True)
+folders = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+if folder not in folders:
+    folders.append(folder)
+    path.write_text("".join(item + "\n" for item in folders), encoding="utf-8")
+PY2
+    local rc=$?
+    if [[ $rc -eq 0 ]]; then
+        printfc "$NORD_GREEN" "Registered wallpaper folder with Cinnamon: %s" "$wallpaper_dir"
+    else
+        printfc "$NORD_RED" "Could not register wallpaper folder with Cinnamon: %s" "$wallpaper_dir"
+        return 1
+    fi
+}
+
 _twk_resolve_spice_instance() {
     # Print the instance id used for a uuid in the current enabled-applets list.
     # Falls back to the provided default. Never prints an empty string.
@@ -151,6 +177,7 @@ panel1:right:24:xapp-status@cinnamon.org:4
 panel1:right:25:notifications@cinnamon.org:5
 panel1:right:26:printers@cinnamon.org:6
 panel1:right:27:keyboard@cinnamon.org:8
+panel1:right:28:bluetooth@cinnamon.org:22
 panel1:right:29:network@cinnamon.org:10
 panel1:right:30:sound@cinnamon.org:11
 panel1:right:31:power@cinnamon.org:12
@@ -380,6 +407,17 @@ _twk_apply_cinnamon_setup() {
     _twk_install_pkg unfold || true
     _twk_install_pkg velocitty || true
     _twk_install_pkg gnome-calculator || true
+    _twk_install_pkg xorg-xkill || true
+    _twk_install_pkg bluez || true
+    _twk_install_pkg blueman || true
+    if pacman -Qi bluez &>/dev/null && ! systemctl is-active --quiet bluetooth.service; then
+        printfc "$NORD_YELLOW" "Starting Bluetooth service..."
+        if sudo systemctl enable --now bluetooth.service; then
+            printfc "$NORD_GREEN" "Bluetooth service enabled"
+        else
+            printfc "$NORD_YELLOW" "Could not enable Bluetooth service"
+        fi
+    fi
 
     if pacman -Qi gnome-terminal &>/dev/null; then
         printfc "$NORD_YELLOW" "Removing gnome-terminal (replaced by velocitty)..."
@@ -394,10 +432,11 @@ _twk_apply_cinnamon_setup() {
 
     # Required Cinnamon applets (from Linux Mint store) when missing.
     # force-quit/separator/systray/xapp-status/keyboard/network/sound/power/
-    # calendar/cornerbar/slideshow/notifications/printers/grouped-window-list
+    # calendar/cornerbar/slideshow/notifications/printers/bluetooth/
+    # force-quit/grouped-window-list
     # are stock Cinnamon applets.
     local sp
-    for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka envycontrol@zamszowy betterlock; do
+    for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka envycontrol@zamszowy betterlock force-quit@cinnamon.org bluetooth@cinnamon.org; do
         _twk_install_spice applet "$sp" || true
     done
     _twk_patch_system_controls_hibernate || true
@@ -490,12 +529,29 @@ _twk_apply_cinnamon_setup() {
     _twk_ensure_gsetting org.x.velocitty palette "'Nord'" || true
     _twk_ensure_gsetting org.x.velocitty color-scheme "'dark'" || true
 
-    # Wallpaper slideshow (only these keys; does not touch picture-options/colors)
+    # Wallpaper slideshow. Register the folder, set an initial real image so the
+    # desktop background is initialized, then enable rotation.
     local wallpaper_dir="$HOME/Pictures/my-wallpapers"
     if mkdir -p "$wallpaper_dir"; then
+        _twk_register_wallpaper_folder "$wallpaper_dir" || true
         _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || true
         _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow delay "10" || true
-        _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || true
+        local first_wallpaper wallpaper_uri
+        first_wallpaper="$(find "$wallpaper_dir" -maxdepth 1 -type f \( \
+            -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \
+            -o -iname '*.bmp' -o -iname '*.gif' -o -iname '*.tif' -o -iname '*.tiff' \
+        \) -print -quit)"
+        if [[ -n "$first_wallpaper" ]]; then
+            wallpaper_uri="$(python3 - "$first_wallpaper" <<'PY2'
+import pathlib, sys
+print(pathlib.Path(sys.argv[1]).resolve().as_uri())
+PY2
+)"
+            _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || true
+            _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || true
+        else
+            printfc "$NORD_YELLOW" "No image files found in wallpaper folder; slideshow stays disabled: %s" "$wallpaper_dir"
+        fi
     else
         printfc "$NORD_RED" "Could not create wallpaper folder, skipping slideshow: %s" "$wallpaper_dir"
     fi
@@ -507,7 +563,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_BLUE" "\nPreview: Cinnamon Setup\n"
     printfc "$NORD_SNOW_1" "  - Set panel to top (org.cinnamon panels-enabled)"
     printfc "$NORD_SNOW_1" "  - Set enabled applets to the captured layout/order (removes extra applets; keeps existing instance IDs where present)"
-    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, AlwaysOn, envycontrol, betterlock"
+    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, Bluetooth, AlwaysOn, envycontrol, betterlock"
     printfc "$NORD_SNOW_1" "  - Copy bundled applet configs only when missing (no user-setting overwrite)"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
     printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator if missing"
@@ -515,7 +571,8 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
     printfc "$NORD_SNOW_1" "  - Velocitty: install and select Nord palette"
-    printfc "$NORD_SNOW_1" "  - Create ~/Pictures/my-wallpapers if needed, then enable its 10 min slideshow"
+    printfc "$NORD_SNOW_1" "  - Add Bluetooth applet and install/enable bluez, blueman, and xorg-xkill"
+    printfc "$NORD_SNOW_1" "  - Register ~/Pictures/my-wallpapers, select an image, then enable its 10 min slideshow"
     printfc "$NORD_SNOW_1" "  - Remove Hibernate from the system-controls applet"
 }
 
