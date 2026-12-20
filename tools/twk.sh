@@ -484,7 +484,20 @@ _twk_apply_cinnamon_setup() {
     _twk_install_pkg gnome-calculator || true
     _twk_install_pkg xorg-xkill || true
     _twk_install_pkg python-xlib || true
+    _twk_install_pkg switcheroo-control || true
     _twk_install_aur_pkg envycontrol || true
+    # Cinnamon's "Run with dedicated GPU" right-click item comes from libxapp,
+    # which only lists a second GPU when this system service is running.
+    if pacman -Qi switcheroo-control &>/dev/null && { ! systemctl is-enabled --quiet switcheroo-control.service || ! systemctl is-active --quiet switcheroo-control.service; }; then
+        printfc "$NORD_YELLOW" "Enabling switcheroo-control (Run with dedicated GPU)..."
+        if sudo systemctl enable --now switcheroo-control.service; then
+            printfc "$NORD_GREEN" "switcheroo-control enabled"
+        else
+            printfc "$NORD_YELLOW" "Could not enable switcheroo-control"
+        fi
+    elif pacman -Qi switcheroo-control &>/dev/null; then
+        printfc "$NORD_SNOW_1" "Already enabled: switcheroo-control"
+    fi
 
     if pacman -Qi gnome-terminal &>/dev/null; then
         printfc "$NORD_YELLOW" "Removing gnome-terminal (replaced by velocitty)..."
@@ -643,11 +656,12 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock"
     printfc "$NORD_SNOW_1" "  - Copy bundled applet configs only when missing (no user-setting overwrite)"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
-    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, python-xlib, and AUR envycontrol if missing"
+    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, python-xlib, switcheroo-control, and AUR envycontrol if missing"
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
     printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
     printfc "$NORD_SNOW_1" "  - Velocitty: install and select Nord palette"
+    printfc "$NORD_SNOW_1" "  - Enable switcheroo-control so app right-click menus offer Run with dedicated GPU"
     printfc "$NORD_SNOW_1" "  - Register ~/Pictures/my-wallpapers, select an image, then enable its 10 min slideshow"
     printfc "$NORD_SNOW_1" "  - Remove Hibernate from the system-controls applet"
 }
