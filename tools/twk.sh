@@ -654,7 +654,7 @@ _twk_apply_grub() {
         printfc "$NORD_SNOW_1" "Already installed: %s" "$TWK_GRUB_THEME_DEST"
     else
         printfc "$NORD_YELLOW" "Installing GRUB theme to %s..." "$TWK_GRUB_THEME_DEST"
-        if sudo mkdir -p "$(dirname "$TWK_GRUB_THEME_DEST")" && sudo rm -rf "$TWK_GRUB_THEME_DEST" && sudo cp -a "$TWK_GRUB_THEME_SRC" "$TWK_GRUB_THEME_DEST"; then
+        if sudo mkdir -p "$(dirname "$TWK_GRUB_THEME_DEST")" && sudo rm -rf "$TWK_GRUB_THEME_DEST" && sudo cp -r "$TWK_GRUB_THEME_SRC" "$TWK_GRUB_THEME_DEST"; then
             printfc "$NORD_GREEN" "Installed GRUB theme: %s" "$TWK_GRUB_THEME_DEST"
             changed=1
         else
@@ -812,9 +812,10 @@ _twk_preview_grub() {
     printfc "$NORD_SNOW_1" "  - Install bundled Nord GRUB theme to %s" "$TWK_GRUB_THEME_DEST"
     printfc "$NORD_SNOW_1" "  - Set GRUB_THEME=%s in %s" "$TWK_GRUB_THEME_TXT" "$TWK_GRUB_DEFAULT"
     printfc "$NORD_SNOW_1" "  - Disable auto-select: GRUB_TIMEOUT=-1, GRUB_TIMEOUT_STYLE=menu"
+    printfc "$NORD_SNOW_1" "  - Enable other-OS detection: install os-prober if missing, set GRUB_DISABLE_OS_PROBER=false"
     printfc "$NORD_SNOW_1" "  - Add 'Arch Linux (TTY)' menu entry (systemd.unit=multi-user.target) via /etc/grub.d/40_custom"
     printfc "$NORD_SNOW_1" "  - Regenerate /boot/grub/grub.cfg via grub-mkconfig (only when changed)"
-    printfc "$NORD_SNOW_1" "  - Revert (-r): remove TTY entry, remove theme only if managed, restore GRUB_TIMEOUT=5 only if currently -1, regenerate grub config"
+    printfc "$NORD_SNOW_1" "  - Revert (-r): remove TTY entry, remove theme only if managed, restore GRUB_TIMEOUT=5 only if currently -1, set GRUB_DISABLE_OS_PROBER=true only if currently false, regenerate grub config"
 }
 
 _twk_registry() {
