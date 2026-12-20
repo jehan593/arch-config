@@ -732,7 +732,7 @@ _twk_grub_mkconfig() {
 _twk_grub_tty_block() {
     # Prints the managed 40_custom block for a TTY boot entry, derived from the
     # current grub.cfg's first Arch Linux menuentry. Uses the real boot params.
-    python3 - /boot/grub/grub.cfg <<'PY2'
+    sudo python3 - /boot/grub/grub.cfg <<'PY2'
 import re, sys
 cfg = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
 # find first Arch Linux menuentry block

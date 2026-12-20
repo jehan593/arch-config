@@ -19,4 +19,5 @@ THEME_SETTINGS=(
     "org.gnome.desktop.wm.preferences|theme|Nordic-bluish-accent-standard-buttons"
     "org.gnome.desktop.wm.preferences|titlebar-font|MartianMono Nerd Font Bold 9"
     "org.gnome.desktop.interface|color-scheme|prefer-dark"
+    "org.x.apps.portal|color-scheme|prefer-dark"
 )

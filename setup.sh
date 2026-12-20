@@ -392,6 +392,30 @@ for entry in "${THEME_SETTINGS[@]}"; do
         || printfc "$RED" "Failed to set %s %s" "$schema" "$key"
 done
 
+# Cinnamon uses the XApp settings portal for appearance preferences. Select it
+# first, with GTK as the fallback for portal interfaces XApp does not provide.
+PORTAL_CONF_DIR="$HOME/.config/xdg-desktop-portal"
+PORTAL_CONF="$PORTAL_CONF_DIR/x-cinnamon-portals.conf"
+if [[ -f "$PORTAL_CONF" ]]; then
+    printfc "$GREEN" "Keeping existing Cinnamon portal config: %s" "$PORTAL_CONF"
+elif mkdir -p "$PORTAL_CONF_DIR" && cat > "$PORTAL_CONF" <<'EOF'
+[preferred]
+default=xapp;gtk;
+EOF
+then
+    printfc "$GREEN" "Configured Cinnamon to use XApp then GTK desktop portals."
+else
+    printfc "$RED" "Failed to configure the Cinnamon desktop portal backend."
+fi
+
+if systemctl --user is-active --quiet xdg-desktop-portal.service; then
+    if systemctl --user restart xdg-desktop-portal.service; then
+        printfc "$GREEN" "Restarted the desktop portal to load its Cinnamon configuration."
+    else
+        printfc "$YELLOW" "Could not restart the desktop portal; log out and back in to reload it."
+    fi
+fi
+
 # ==============================================================================
 # DONE
 # ==============================================================================
