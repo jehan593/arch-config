@@ -44,6 +44,12 @@ _twk_install_pkg() {
     fi
 }
 
+_twk_tmpdir() {
+    local dir="${TMPDIR:-/tmp}"
+    [[ -d "$dir" ]] || dir=/tmp
+    printf '%s\n' "$dir"
+}
+
 _twk_install_spice() {
     # Install a Cinnamon spice from the Linux Mint store only when missing.
     local kind="$1" uuid="$2"
@@ -53,7 +59,10 @@ _twk_install_spice() {
         return 0
     fi
     local tmp zipdir
-    tmp="$(mktemp -d /tmp/opencode/twk-spice.XXXXXX)"
+    tmp="$(mktemp -d "$(_twk_tmpdir)/twk-spice.XXXXXX")" || {
+        printfc "$NORD_RED" "Failed to create temp dir for spice: %s" "$uuid"
+        return 1
+    }
     zipdir="$tmp/$uuid"
     printfc "$NORD_YELLOW" "Downloading spice: %s" "$uuid"
     if ! curl -fsSL "https://cinnamon-spices.linuxmint.com/files/${kind}s/${uuid}.zip" -o "$tmp/$uuid.zip"; then
@@ -478,7 +487,10 @@ _twk_grub_set_key() {
     # Set KEY=VALUE in /etc/default/grub (idempotent). Empty VALUE removes key.
     # VALUE is written as-is (caller controls quoting).
     local key="$1" value="$2" tmp
-    tmp="$(mktemp /tmp/opencode/twk-grub.XXXXXX)"
+    tmp="$(mktemp "$(_twk_tmpdir)/twk-grub.XXXXXX")" || {
+        printfc "$NORD_RED" "Failed to create temp file"
+        return 2
+    }
     python3 - "$TWK_GRUB_DEFAULT" "$key" "$value" > "$tmp" <<'PY2'
 import re, sys
 path, key, value = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -518,7 +530,8 @@ PY2
 }
 
 _twk_grub_mkconfig() {
-    local log="/tmp/opencode/twk-grub-mkconfig.log"
+    local log
+    log="$(_twk_tmpdir)/twk-grub-mkconfig.log"
     printfc "$NORD_YELLOW" "Regenerating GRUB config..."
     if sudo grub-mkconfig -o /boot/grub/grub.cfg >"$log" 2>&1; then
         printfc "$NORD_GREEN" "Regenerated GRUB config"
@@ -577,8 +590,8 @@ _twk_grub_install_tty_entry() {
         printfc "$NORD_RED" "Could not derive TTY boot entry from /boot/grub/grub.cfg"
         return 1
     }
-    tmp="$(mktemp /tmp/opencode/twk-40custom.XXXXXX)"
-    cur="$(mktemp /tmp/opencode/twk-40custom-cur.XXXXXX)"
+    tmp="$(mktemp "$(_twk_tmpdir)/twk-40custom.XXXXXX")" || { printfc "$NORD_RED" "Failed to create temp file"; return 2; }
+    cur="$(mktemp "$(_twk_tmpdir)/twk-40custom-cur.XXXXXX")" || { rm -f -- "$tmp"; printfc "$NORD_RED" "Failed to create temp file"; return 2; }
     cat /etc/grub.d/40_custom > "$cur" 2>/dev/null || sudo cat /etc/grub.d/40_custom > "$cur" 2>/dev/null || {
         # recreate minimal file
         printf '%s\n' '#!/bin/sh' 'exec tail -n +3 $0' '# This file provides an easy way to add custom menu entries.  Simply type the' '# menu entries you want to add after this comment.  Be careful not to change' "# the 'exec tail' line above." > "$cur"
@@ -611,8 +624,8 @@ PY2
 
 _twk_grub_remove_tty_entry() {
     local tmp cur
-    tmp="$(mktemp /tmp/opencode/twk-40custom.XXXXXX)"
-    cur="$(mktemp /tmp/opencode/twk-40custom-cur.XXXXXX)"
+    tmp="$(mktemp "$(_twk_tmpdir)/twk-40custom.XXXXXX")" || { printfc "$NORD_RED" "Failed to create temp file"; return 2; }
+    cur="$(mktemp "$(_twk_tmpdir)/twk-40custom-cur.XXXXXX")" || { rm -f -- "$tmp"; printfc "$NORD_RED" "Failed to create temp file"; return 2; }
     cat /etc/grub.d/40_custom > "$cur" 2>/dev/null || sudo cat /etc/grub.d/40_custom > "$cur" 2>/dev/null || { rm -f -- "$tmp" "$cur"; printfc "$NORD_SNOW_1" "No /etc/grub.d/40_custom present"; return 1; }
     python3 - "$cur" > "$tmp" <<'PY2'
 import sys, re
