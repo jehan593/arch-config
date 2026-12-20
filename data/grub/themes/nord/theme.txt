@@ -40,10 +40,10 @@ terminal-border: "0"
 
 # Boot menu
 + boot_menu {
-	left = 15%
-	width = 70%
+	left = 50%-320
+	width = 640
 	top = 50%+40
-	height = 40%
+	height = 240
 
 	item_font = "DejaVu Sans Bold 14"
 	selected_item_font = "DejaVu Sans Bold 14"
