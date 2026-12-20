@@ -61,6 +61,7 @@ terminal-border: "0"
 	scrollbar = true
 	scrollbar_width = 10
 	scrollbar_thumb = "slider_*.png"
+	scrollbar_frame = "slider_frame_*.png"
 }
 
 # Info text at the bottom
