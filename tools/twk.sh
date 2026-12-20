@@ -1034,10 +1034,69 @@ _twk_preview_grub() {
     printfc "$NORD_SNOW_1" "  - Revert (-r): remove TTY entry, remove theme only if managed, restore GRUB_TIMEOUT=5 only if currently -1, set GRUB_DISABLE_OS_PROBER=true only if currently false, regenerate grub config"
 }
 
+_twk_apply_lightdm() {
+    local config=/etc/lightdm/slick-greeter.conf tmp rc background
+    printfc "$NORD_BLUE" "\n>LightDM Setup\n"
+    _twk_install_pkg numlockx || return 1
+    background="$HOME/Pictures/my-wallpapers/lock_screen/3uNZbhP7k8Oz.png"
+    if [[ ! -f "$background" ]]; then
+        printfc "$NORD_YELLOW" "Current greeter background is missing: %s" "$background"
+        return 1
+    fi
+    tmp=$(mktemp) || return 1
+    if [[ -r "$config" ]]; then cp "$config" "$tmp"; else printf '[Greeter]\n' >"$tmp"; fi
+    python3 - "$tmp" "$background" <<'PY'
+import sys
+p, bg = sys.argv[1:]
+values = {
+    'background': bg,
+    'background-color': '#323542',
+    'content-align': 'center',
+    'theme-name': 'Nordic-bluish-accent-standard-buttons',
+    'icon-theme-name': 'Papirus-Dark',
+    'cursor-theme-name': 'Simp1e-Nord-Light',
+    'activate-numlock': 'true',
+}
+lines = open(p, encoding='utf-8').read().splitlines()
+out, section, seen = [], None, set()
+for line in lines:
+    s = line.strip()
+    if s.startswith('[') and s.endswith(']'):
+        if section == 'Greeter':
+            out.extend(f'{k}={v}' for k, v in values.items() if k not in seen)
+        section, seen = s[1:-1], set()
+        out.append(line)
+    elif section == 'Greeter' and '=' in line and not s.startswith('#'):
+        key = line.split('=', 1)[0].strip()
+        if key in values:
+            out.append(f'{key}={values[key]}')
+            seen.add(key)
+        else:
+            out.append(line)
+    else:
+        out.append(line)
+if section == 'Greeter':
+    out.extend(f'{k}={v}' for k, v in values.items() if k not in seen)
+else:
+    out.extend(['[Greeter]', *(f'{k}={v}' for k, v in values.items())])
+open(p, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+PY
+    rc=$?
+    if [[ $rc -eq 0 ]] && sudo install -o root -g root -m 0644 "$tmp" "$config"; then
+        printfc "$NORD_GREEN" "Updated managed Slick Greeter settings"
+    else
+        printfc "$NORD_RED" "Failed to update Slick Greeter settings"
+        rm -f "$tmp"
+        return 1
+    fi
+    rm -f "$tmp"
+}
+
 _twk_registry() {
     cat <<'EOF'
 01|Cinnamon Setup|Restore Cinnamon panel/layout, applets, default apps and Nemo/Xed defaults
 02|GRUB Tweak|Install Nord GRUB theme, disable timeout, enable OS prober, add TTY boot entry
+03|LightDM Setup|Set Slick Greeter layout, Nord themes, background, and Num Lock
 EOF
 }
 
@@ -1061,6 +1120,9 @@ _twk_run() {
         02)
             if [[ "$mode" == "revert" ]]; then _twk_revert_grub; else _twk_apply_grub; fi
             ;;
+        03)
+            if [[ "$mode" == "revert" ]]; then printfc "$NORD_YELLOW" "No revert defined for: LightDM Setup"; else _twk_apply_lightdm; fi
+            ;;
         *) printfc "$NORD_RED" "Unknown tweak: %s" "$id"; return 1 ;;
     esac
 }
@@ -1070,6 +1132,11 @@ _twk_preview() {
     case "$id" in
         01) _twk_preview_cinnamon_setup ;;
         02) _twk_preview_grub ;;
+        03)
+            printfc "$NORD_BLUE" "\nPreview: LightDM Setup\n"
+            printfc "$NORD_SNOW_1" "  - Install numlockx and enable Num Lock in Slick Greeter"
+            printfc "$NORD_SNOW_1" "  - Set centered layout, current background/color, Nordic GTK, Papirus-Dark icons, and Simp1e-Nord-Light cursor"
+            ;;
     esac
 }
 
