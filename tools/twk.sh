@@ -44,6 +44,31 @@ _twk_install_pkg() {
     fi
 }
 
+_twk_install_aur_pkg() {
+    local pkg="$1" helper
+    if pacman -Qi "$pkg" &>/dev/null; then
+        printfc "$NORD_SNOW_1" "Already installed: %s" "$pkg"
+        return 0
+    fi
+
+    if command -v yay &>/dev/null; then
+        helper=yay
+    elif command -v paru &>/dev/null; then
+        helper=paru
+    else
+        printfc "$NORD_RED" "Cannot install AUR package %s: install yay or paru first" "$pkg"
+        return 1
+    fi
+
+    printfc "$NORD_YELLOW" "Installing AUR package %s with %s..." "$pkg" "$helper"
+    if "$helper" -S --needed --noconfirm "$pkg"; then
+        printfc "$NORD_GREEN" "Installed: %s" "$pkg"
+    else
+        printfc "$NORD_RED" "Failed to install: %s" "$pkg"
+        return 1
+    fi
+}
+
 _twk_tmpdir() {
     local dir="${TMPDIR:-/tmp}"
     [[ -d "$dir" ]] || dir=/tmp
@@ -461,6 +486,8 @@ _twk_apply_cinnamon_setup() {
     _twk_install_pkg xorg-xkill || true
     _twk_install_pkg bluez || true
     _twk_install_pkg blueman || true
+    _twk_install_pkg python-xlib || true
+    _twk_install_aur_pkg envycontrol || true
     if pacman -Qi bluez &>/dev/null && ! systemctl is-active --quiet bluetooth.service; then
         printfc "$NORD_YELLOW" "Starting Bluetooth service..."
         if sudo systemctl enable --now bluetooth.service; then
@@ -627,7 +654,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, Bluetooth, AlwaysOn, envycontrol, betterlock"
     printfc "$NORD_SNOW_1" "  - Copy bundled applet configs only when missing (no user-setting overwrite)"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
-    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator if missing"
+    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, python-xlib, and AUR envycontrol if missing"
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
     printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
