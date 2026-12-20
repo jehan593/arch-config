@@ -326,6 +326,52 @@ PY2
     fi
 }
 
+_twk_patch_system_controls_hibernate() {
+    # The upstream applet exposes Hibernate even on systems where it is not
+    # wanted. Remove only the menu item block, leaving the surrounding controls.
+    local applet_dir="$HOME/.local/share/cinnamon/applets/system-controls@rcalixte"
+    [[ -d "$applet_dir" ]] || {
+        printfc "$NORD_YELLOW" "System Controls applet directory not found; skipped Hibernate patch"
+        return 1
+    }
+    python3 - "$applet_dir" <<'PY2'
+import pathlib, re, sys
+
+root = pathlib.Path(sys.argv[1])
+files = list(root.rglob("applet.js"))
+if not files:
+    raise SystemExit("No system-controls applet.js found")
+
+pattern = re.compile(
+    r"(?m)^([ \t]*)item = new PopupMenu\.PopupIconMenuItem\(_\(\"Hibernate\"\), [^\n]*\n"
+    r"\1item\.connect\('activate', Lang\.bind\(this, function \(\) \{\n"
+    r"\1    launcher\.spawnv\(\[\"systemctl\", \"hibernate\"\]\);\n"
+    r"\1\}\)\);\n"
+    r"\1this\.menu\.addMenuItem\(item\);\n"
+)
+patched = 0
+for path in files:
+    text = path.read_text(encoding="utf-8")
+    updated, count = pattern.subn("", text)
+    if count:
+        path.write_text(updated, encoding="utf-8")
+        patched += count
+if patched:
+    print(f"Removed Hibernate from system-controls ({patched} applet file(s))")
+elif all('_("Hibernate")' not in p.read_text(encoding="utf-8") for p in files):
+    print("Hibernate already absent from system-controls")
+else:
+    raise SystemExit("Found Hibernate entry but could not match its source block")
+PY2
+    local rc=$?
+    if [[ $rc -eq 0 ]]; then
+        printfc "$NORD_GREEN" "System Controls Hibernate patch applied"
+    else
+        printfc "$NORD_RED" "Failed to patch Hibernate from system-controls"
+        return 1
+    fi
+}
+
 _twk_apply_cinnamon_setup() {
     printfc "$NORD_BLUE" "\n>Cinnamon Setup\n"
 
@@ -333,6 +379,7 @@ _twk_apply_cinnamon_setup() {
     _twk_install_pkg xed || true
     _twk_install_pkg unfold || true
     _twk_install_pkg velocitty || true
+    _twk_install_pkg gnome-calculator || true
 
     if pacman -Qi gnome-terminal &>/dev/null; then
         printfc "$NORD_YELLOW" "Removing gnome-terminal (replaced by velocitty)..."
@@ -353,6 +400,7 @@ _twk_apply_cinnamon_setup() {
     for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka envycontrol@zamszowy betterlock; do
         _twk_install_spice applet "$sp" || true
     done
+    _twk_patch_system_controls_hibernate || true
 
     # Panel position + layout (removes extra applets, preserves existing IDs)
     _twk_ensure_gsetting org.cinnamon panels-enabled "['1:0:top']" || true
@@ -418,18 +466,38 @@ _twk_apply_cinnamon_setup() {
     _twk_ensure_gsetting org.nemo.preferences default-folder-viewer "'compact-view'" || true
     _twk_ensure_gsetting org.nemo.preferences show-hidden-files "true" || true
 
+    # Install the GtkSourceView style before selecting it in Xed.
+    local xed_style_dir
+    for xed_style_dir in "$HOME/.local/share/gtksourceview-3.0/styles" "$HOME/.local/share/gtksourceview-4/styles" "$HOME/.local/share/gtksourceview-4.0/styles"; do
+        if mkdir -p "$xed_style_dir" && cp "$TWEAKS_DIR/data/xed/styles/nord.xml" "$xed_style_dir/nord.xml"; then
+            :
+        else
+            printfc "$NORD_RED" "Could not install Xed Nord style in: %s" "$xed_style_dir"
+        fi
+    done
+
     # Xed Nord theme (only these keys)
     _twk_ensure_gsetting org.x.editor.preferences.editor scheme "'nord'" || true
     _twk_ensure_gsetting org.x.editor.preferences.editor prefer-dark-theme "false" || true
 
+    # Velocitty custom palette lives in its user data directory.
+    local velocitty_palette_dir="$HOME/.local/share/velocitty/palettes"
+    if mkdir -p "$velocitty_palette_dir" && cp "$TWEAKS_DIR/data/velocitty/palettes/Nord.palette" "$velocitty_palette_dir/Nord.palette"; then
+        printfc "$NORD_GREEN" "Installed Velocitty Nord palette"
+    else
+        printfc "$NORD_RED" "Could not install Velocitty Nord palette"
+    fi
+    _twk_ensure_gsetting org.x.velocitty palette "'Nord'" || true
+    _twk_ensure_gsetting org.x.velocitty color-scheme "'dark'" || true
+
     # Wallpaper slideshow (only these keys; does not touch picture-options/colors)
     local wallpaper_dir="$HOME/Pictures/my-wallpapers"
-    if [[ -d "$wallpaper_dir" ]]; then
+    if mkdir -p "$wallpaper_dir"; then
         _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || true
         _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow delay "10" || true
         _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || true
     else
-        printfc "$NORD_YELLOW" "Wallpaper folder not found, skipping slideshow: %s" "$wallpaper_dir"
+        printfc "$NORD_RED" "Could not create wallpaper folder, skipping slideshow: %s" "$wallpaper_dir"
     fi
 
     printfc "$NORD_YELLOW" "Note: log out/in or restart Cinnamon (Alt+F2, r) to fully apply panel/applet changes."
@@ -442,11 +510,13 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, AlwaysOn, envycontrol, betterlock"
     printfc "$NORD_SNOW_1" "  - Copy bundled applet configs only when missing (no user-setting overwrite)"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
-    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty if missing"
+    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator if missing"
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
     printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
-    printfc "$NORD_SNOW_1" "  - Wallpaper slideshow: ~/Pictures/my-wallpapers, 10 min (only when folder exists)"
+    printfc "$NORD_SNOW_1" "  - Velocitty: install and select Nord palette"
+    printfc "$NORD_SNOW_1" "  - Create ~/Pictures/my-wallpapers if needed, then enable its 10 min slideshow"
+    printfc "$NORD_SNOW_1" "  - Remove Hibernate from the system-controls applet"
 }
 
 _twk_grub_theme_current() {
