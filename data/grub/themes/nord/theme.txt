@@ -59,9 +59,8 @@ terminal-border: "0"
 	item_icon_space = 0
 	item_spacing = 1
 	scrollbar = true
-	scrollbar_width = 10
+	scrollbar_width = 16
 	scrollbar_thumb = "slider_*.png"
-	scrollbar_frame = "slider_frame_*.png"
 }
 
 # Info text at the bottom
