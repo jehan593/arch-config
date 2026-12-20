@@ -896,8 +896,8 @@ else
         items+=("$(printf '%s  %-28s %s' "$id" "$name" "$desc")")
     done
 
-    local fzf_header="Tweaks (Tab: multi-select, Enter: apply)"
-    local fzf_prompt="twk> "
+    fzf_header="Tweaks (Tab: multi-select, Enter: apply)"
+    fzf_prompt="twk> "
     if [[ "$TWK_MODE" == "revert" ]]; then
         fzf_header="Tweaks (Tab: multi-select, Enter: REVERT)"
         fzf_prompt="twk-revert> "
@@ -926,7 +926,7 @@ for id in "${chosen_ids[@]}"; do
     _twk_preview "$id"
 done
 
-local confirm_prompt=$'\nApply selected tweaks?'
+confirm_prompt=$'\nApply selected tweaks?'
 [[ "$TWK_MODE" == "revert" ]] && confirm_prompt=$'\nRevert selected tweaks?'
 if [[ "${TWK_YES:-}" != "1" ]]; then
     if ! _twk_confirm "$confirm_prompt"; then

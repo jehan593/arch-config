@@ -40,10 +40,10 @@ terminal-border: "0"
 
 # Boot menu
 + boot_menu {
-	left = 50%-150
-	width = 500
-	top = 50%+50
-	height = 300
+	left = 15%
+	width = 70%
+	top = 50%+40
+	height = 40%
 
 	item_font = "DejaVu Sans Bold 14"
 	selected_item_font = "DejaVu Sans Bold 14"
@@ -58,7 +58,9 @@ terminal-border: "0"
 	item_padding = 0
 	item_icon_space = 0
 	item_spacing = 1
-	scrollbar = false
+	scrollbar = true
+	scrollbar_width = 10
+	scrollbar_thumb = "slider_*.png"
 }
 
 # Info text at the bottom
