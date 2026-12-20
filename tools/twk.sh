@@ -1053,6 +1053,13 @@ _twk_registry() {
 EOF
 }
 
+_twk_has_revert() {
+    case "$1" in
+        02) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 _twk_run() {
     local id="$1" mode="$2"
     case "$id" in
@@ -1081,10 +1088,6 @@ _twk_preview() {
 # ── Picker / dispatch ────────────────────────────────────────────────────────
 
 mapfile -t _TWK_LINES < <(_twk_registry)
-if [[ ${#_TWK_LINES[@]} -eq 0 ]]; then
-    printfc "$NORD_YELLOW" "No tweaks defined."
-    exit 0
-fi
 
 TWK_MODE="apply"
 if [[ "${1:-}" == "--yes" || "${1:-}" == "-y" ]]; then
@@ -1098,6 +1101,24 @@ fi
 if [[ "${1:-}" == "--yes" || "${1:-}" == "-y" ]]; then
     TWK_YES=1
     shift
+fi
+
+if [[ "$TWK_MODE" == "revert" ]]; then
+    revert_lines=()
+    for line in "${_TWK_LINES[@]}"; do
+        IFS='|' read -r id _ <<< "$line"
+        _twk_has_revert "$id" && revert_lines+=("$line")
+    done
+    _TWK_LINES=("${revert_lines[@]}")
+fi
+
+if [[ ${#_TWK_LINES[@]} -eq 0 ]]; then
+    if [[ "$TWK_MODE" == "revert" ]]; then
+        printfc "$NORD_YELLOW" "No tweaks have a reset defined."
+    else
+        printfc "$NORD_YELLOW" "No tweaks defined."
+    fi
+    exit 0
 fi
 
 if [[ "${1:-}" == "--list" ]]; then
