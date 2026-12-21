@@ -110,7 +110,10 @@ _home_file_action() {
     local src="$1" target="$2"
     mkdir -p "$(dirname "$target")"
 
-    if [[ ( -e "$target" || -L "$target" ) && "$(readlink "$target" 2>/dev/null)" != "$src" ]]; then
+    if [[ -L "$target" && "$target" -ef "$src" ]]; then
+        return 0
+    fi
+    if [[ -e "$target" || -L "$target" ]]; then
         local backup="$target.bak.$(date +%Y%m%d_%H%M%S)"
         mv "$target" "$backup"
         printfc "$YELLOW" "Backed up existing %s to %s" "$(basename "$target")" "$(basename "$backup")"
@@ -129,7 +132,8 @@ printfc "$BLUE" "\n>Linking Tools\n"
 
 _tool_file_action() {
     local name="$1" src="$2"
-    chmod +x "$src"
+    [[ -x "$src" ]] || chmod +x "$src"
+    [[ -L "/usr/local/bin/$name" && "/usr/local/bin/$name" -ef "$src" ]] && return 0
     sudo ln -sf "$src" "/usr/local/bin/$name"
     printfc "$GREEN" "%s linked to /usr/local/bin/%s" "$name" "$name"
 }
@@ -143,6 +147,9 @@ printfc "$BLUE" "\n>Installing Etc Files\n"
 
 _etc_file_action() {
     local src="$1" dest="$2"
+    if [[ -f "$dest" && ! -L "$dest" && "$(stat -c '%u:%g:%a' "$dest")" == 0:0:644 ]] && cmp -s "$src" "$dest"; then
+        return 0
+    fi
     sudo mkdir -p "$(dirname "$dest")"
     sudo cp "$src" "$dest"
     sudo chmod 644 "$dest"
@@ -352,32 +359,28 @@ yay -S --noconfirm --needed "${THEME_PACKAGES[@]}" \
     && printfc "$GREEN" "Theme packages installed." \
     || printfc "$RED" "Failed to install some theme packages."
 
-printfc "$YELLOW" "Applying Papirus Nord folder colors (Frost Blue 4)..."
-PAPIRUS_NORD_DIR="/tmp/papirus-nord-install"
-rm -rf "$PAPIRUS_NORD_DIR"
-if git clone --depth 1 https://github.com/Adapta-Projects/Papirus-Nord "$PAPIRUS_NORD_DIR"; then
-    if [[ -f "$PAPIRUS_NORD_DIR/install" ]]; then
-        cd "$PAPIRUS_NORD_DIR" || exit 1
-        echo "N" | sudo bash install \
-            && printfc "$GREEN" "Papirus Nord icons installed." \
-            || printfc "$RED" "Failed to install Papirus Nord icons."
-        cd "$OLDPWD" || exit
-        if command -v papirus-folders &>/dev/null; then
-            papirus-folders -C frostblue4 --theme Papirus-Dark \
-                && printfc "$GREEN" "Frost Blue 4 folder color applied." \
-                || printfc "$RED" "Failed to apply folder color."
-        else
-            sudo /usr/bin/papirus-folders -C frostblue4 --theme Papirus-Dark \
-                && printfc "$GREEN" "Frost Blue 4 folder color applied." \
-                || printfc "$RED" "Failed to apply folder color via sudo."
-        fi
-    else
-        printfc "$RED" "install script not found in Papirus-Nord repo."
+_apply_papirus_nord() (
+    local size places tmp
+    local installed=true selected=true
+    [[ -d /usr/share/icons/Papirus-Dark/48x48/places ]] || installed=false
+    for size in 22 24 32 48 64 96 128; do
+        places="/usr/share/icons/Papirus-Dark/${size}x${size}/places"
+        [[ -d "$places" ]] || continue
+        [[ -f "$places/folder-frostblue4.svg" ]] || installed=false
+        [[ "$places/folder.svg" -ef "$places/folder-frostblue4.svg" ]] || selected=false
+    done
+    if [[ "$installed" == false ]] || ! command -v papirus-folders &>/dev/null; then
+        tmp=$(mktemp -d) || return 1
+        trap 'rm -rf -- "$tmp"' EXIT
+        git clone --depth 1 https://github.com/Adapta-Projects/Papirus-Nord "$tmp" || return 1
+        (cd "$tmp" && sudo bash install <<< "N") || return 1
+    elif [[ "$selected" == true ]]; then
+        printfc "$GREEN" "Papirus-Dark already uses Frost Blue 4."
+        return 0
     fi
-    rm -rf "$PAPIRUS_NORD_DIR"
-else
-    printfc "$RED" "Failed to clone Papirus-Nord repo."
-fi
+    papirus-folders -C frostblue4 --theme Papirus-Dark
+)
+_apply_papirus_nord || printfc "$RED" "Failed to apply Papirus Nord folder colors."
 
 # ==============================================================================
 # 14. APPLY THEME & FONT SETTINGS
@@ -387,6 +390,9 @@ printfc "$BLUE" "\n>Applying Theme & Font Settings\n"
 
 for entry in "${THEME_SETTINGS[@]}"; do
     IFS='|' read -r schema key value <<< "$entry"
+    if [[ "$(gsettings get "$schema" "$key" 2>/dev/null)" == "'$value'" ]]; then
+        continue
+    fi
     gsettings set "$schema" "$key" "$value" \
         && printfc "$GREEN" "%s %s -> %s" "$schema" "$key" "$value" \
         || printfc "$RED" "Failed to set %s %s" "$schema" "$key"
@@ -396,6 +402,7 @@ done
 # first, with GTK as the fallback for portal interfaces XApp does not provide.
 PORTAL_CONF_DIR="$HOME/.config/xdg-desktop-portal"
 PORTAL_CONF="$PORTAL_CONF_DIR/x-cinnamon-portals.conf"
+portal_changed=false
 if [[ -f "$PORTAL_CONF" ]]; then
     printfc "$GREEN" "Keeping existing Cinnamon portal config: %s" "$PORTAL_CONF"
 elif mkdir -p "$PORTAL_CONF_DIR" && cat > "$PORTAL_CONF" <<'EOF'
@@ -403,6 +410,7 @@ elif mkdir -p "$PORTAL_CONF_DIR" && cat > "$PORTAL_CONF" <<'EOF'
 default=xapp;gtk;
 EOF
 then
+    portal_changed=true
     printfc "$GREEN" "Configured Cinnamon to use XApp then GTK desktop portals."
 else
     printfc "$RED" "Failed to configure the Cinnamon desktop portal backend."
@@ -444,7 +452,7 @@ else
     printfc "$YELLOW" "GTK4 theme directory not found for %s, skipping libadwaita theme links." "${GTK_THEME:-<unset>}"
 fi
 
-if systemctl --user is-active --quiet xdg-desktop-portal.service; then
+if [[ "$portal_changed" == true ]] && systemctl --user is-active --quiet xdg-desktop-portal.service; then
     if systemctl --user restart xdg-desktop-portal.service; then
         printfc "$GREEN" "Restarted the desktop portal to load its Cinnamon configuration."
     else

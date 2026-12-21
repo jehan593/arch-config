@@ -190,14 +190,24 @@ def configure_when_ready():
         return True
     count = 0
     for item in bg_list:
-        item.props.slideshow_source = source
-        item.props.slideshow = True
+        changed = False
+        if item.props.slideshow_source != source:
+            item.props.slideshow_source = source
+            changed = True
+        if not item.props.slideshow:
+            item.props.slideshow = True
+            changed = True
         if item.props.picture_options == "none":
             item.props.picture_options = "zoom"
-        count += 1
-    bg_list.save()
+            changed = True
+        if changed:
+            count += 1
+    if count:
+        bg_list.save()
+        print(f"Updated Cinnamon slideshow for {count} monitor(s): {source}")
+    else:
+        print("Cinnamon slideshow already configured")
     result["done"] = True
-    print(f"Enabled Cinnamon slideshow for {count} monitor(s): {source}")
     loop.quit()
     return False
 
@@ -588,6 +598,7 @@ _twk_apply_cinnamon_setup() {
     # Install the GtkSourceView style before selecting it in Xed.
     local xed_style_dir
     for xed_style_dir in "$HOME/.local/share/gtksourceview-3.0/styles" "$HOME/.local/share/gtksourceview-4/styles" "$HOME/.local/share/gtksourceview-4.0/styles"; do
+        cmp -s "$TWEAKS_DIR/data/xed/styles/nord.xml" "$xed_style_dir/nord.xml" && continue
         if mkdir -p "$xed_style_dir" && cp "$TWEAKS_DIR/data/xed/styles/nord.xml" "$xed_style_dir/nord.xml"; then
             :
         else
@@ -633,15 +644,20 @@ PY2
 )"
             local native_rc=0
             _twk_set_native_cinnamon_slideshow "$wallpaper_dir" || native_rc=$?
-            if [[ $native_rc -eq 0 ]]; then
-                printfc "$NORD_GREEN" "Applied slideshow through Cinnamon's background API"
-            elif [[ $native_rc -eq 2 ]]; then
+            if [[ $native_rc -eq 2 ]]; then
                 # Older Cinnamon versions use GSettings directly. Set the initial
                 # image before enabling the legacy slideshow service.
+                local old_source
+                old_source="$(gsettings get org.cinnamon.desktop.background.slideshow image-source)"
                 _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || true
-                _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || true
+                # Keep the current slide when the correct slideshow is running.
+                if [[ "$old_source" != "'directory://${wallpaper_dir}'" ||
+                      "$(gsettings get org.cinnamon.desktop.background.slideshow slideshow-enabled)" != true ||
+                      "$(gsettings get org.cinnamon.desktop.background picture-uri)" == "''" ]]; then
+                    _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || true
+                fi
                 _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || true
-            else
+            elif [[ $native_rc -ne 0 ]]; then
                 printfc "$NORD_RED" "Cinnamon's background API could not apply the slideshow"
             fi
         else
@@ -1063,7 +1079,9 @@ _twk_apply_lightdm() {
         return 1
     fi
     tmp=$(mktemp) || return 1
-    if [[ -r "$config" ]]; then cp "$config" "$tmp"; else printf '[Greeter]\n' >"$tmp"; fi
+    if [[ -e "$config" || -L "$config" ]]; then
+        cp "$config" "$tmp" || { rm -f "$tmp"; return 1; }
+    fi
     python3 - "$tmp" "$background" <<'PY'
 import sys
 p, bg = sys.argv[1:]
@@ -1078,12 +1096,14 @@ values = {
 }
 lines = open(p, encoding='utf-8').read().splitlines()
 out, section, seen = [], None, set()
+found_greeter = False
 for line in lines:
     s = line.strip()
     if s.startswith('[') and s.endswith(']'):
         if section == 'Greeter':
             out.extend(f'{k}={v}' for k, v in values.items() if k not in seen)
         section, seen = s[1:-1], set()
+        found_greeter |= section == 'Greeter'
         out.append(line)
     elif section == 'Greeter' and '=' in line and not s.startswith('#'):
         key = line.split('=', 1)[0].strip()
@@ -1096,12 +1116,14 @@ for line in lines:
         out.append(line)
 if section == 'Greeter':
     out.extend(f'{k}={v}' for k, v in values.items() if k not in seen)
-else:
+elif not found_greeter:
     out.extend(['[Greeter]', *(f'{k}={v}' for k, v in values.items())])
 open(p, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
 PY
     rc=$?
-    if [[ $rc -eq 0 ]] && sudo install -o root -g root -m 0644 "$tmp" "$config"; then
+    if [[ $rc -eq 0 ]] && cmp -s "$tmp" "$config"; then
+        printfc "$NORD_SNOW_1" "Already set: Slick Greeter settings"
+    elif [[ $rc -eq 0 ]] && sudo install -o root -g root -m 0644 "$tmp" "$config"; then
         printfc "$NORD_GREEN" "Updated managed Slick Greeter settings"
     else
         printfc "$NORD_RED" "Failed to update Slick Greeter settings"
