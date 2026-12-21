@@ -347,6 +347,8 @@ for entry in "${THEME_SETTINGS[@]}"; do
         || printfc "$RED" "Failed to reset %s %s" "$schema" "$key"
 done
 
+python3 "$DOTDIR/helpers/qt-theme.py" reset || printfc "$RED" "Failed to restore Qt theme settings."
+
 # Remove GTK4/libadwaita theme links only if they point to the configured theme.
 GTK_THEME=""
 for entry in "${THEME_SETTINGS[@]}"; do

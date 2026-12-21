@@ -47,6 +47,7 @@ bash ~/arch-config/reset.sh
    `~/Pictures/my-wallpapers`, plus several browser-extension repos →
    `~/browser-extensions`).
 10. Installs the Nord GTK/icon/cursor theme and applies it via `gsettings`.
+    Qt 5 and Qt 6 use the upstream Nordic Kvantum theme. Setup verifies missing files from a pinned upstream revision and records original qt5ct, qt6ct and Kvantum settings once. Reset preserves later edits.
 
 `reset.sh` reverses each of these in turn (with confirmation prompts before
 anything destructive) and leaves the repository checkout itself untouched.

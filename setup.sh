@@ -52,7 +52,8 @@ printfc "$GREEN" "Sudo authenticated."
 
 printfc "$BLUE" "\n>Environment Variable\n"
 
-if echo "export ARCH_CONFIG_PATH=\"$DOTDIR\"" | sudo tee /etc/profile.d/arch-config.sh > /dev/null && sudo chmod 644 /etc/profile.d/arch-config.sh; then
+if printf '%s\n' "export ARCH_CONFIG_PATH=\"$DOTDIR\"" \
+    'if [ -z "$QT_QPA_PLATFORMTHEME" ] && [ -f /usr/lib/qt6/plugins/platformthemes/libqt6ct.so ]; then export QT_QPA_PLATFORMTHEME=qt6ct; fi' | sudo tee /etc/profile.d/arch-config.sh > /dev/null && sudo chmod 644 /etc/profile.d/arch-config.sh; then
     printfc "$GREEN" "ARCH_CONFIG_PATH set to %s" "$DOTDIR"
 else
     printfc "$RED" "Failed to write /etc/profile.d/arch-config.sh"
@@ -401,6 +402,12 @@ then
     printfc "$GREEN" "Configured Cinnamon to use XApp then GTK desktop portals."
 else
     printfc "$RED" "Failed to configure the Cinnamon desktop portal backend."
+fi
+
+if pacman -Q qt5ct qt6ct kvantum kvantum-qt5 >/dev/null 2>&1 && python3 "$DOTDIR/helpers/qt-theme.py" apply; then
+    printfc "$GREEN" "Applied Nordic to Qt 5 and Qt 6 via Kvantum."
+else
+    printfc "$YELLOW" "Could not apply Nordic to Qt."
 fi
 
 # Libadwaita/GTK4 apps ignore the system GTK theme by default; symlink the

@@ -13,6 +13,7 @@ DEPENDENCIES=(
 )
 
 THEME_PACKAGES=(
+    "qt5ct" "qt6ct" "kvantum" "kvantum-qt5"
     "xcursor-simp1e-nord-light"
     "nordic-bluish-accent-standard-buttons-theme"
     "ttf-martian-mono-nerd"
