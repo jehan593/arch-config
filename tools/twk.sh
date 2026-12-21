@@ -599,14 +599,19 @@ _twk_apply_cinnamon_setup() {
     _twk_ensure_gsetting org.x.editor.preferences.editor scheme "'nord'" || true
     _twk_ensure_gsetting org.x.editor.preferences.editor prefer-dark-theme "false" || true
 
-    # Velocitty custom palette lives in its user data directory.
-    local velocitty_palette_dir="$HOME/.local/share/velocitty/palettes"
-    if mkdir -p "$velocitty_palette_dir" && cp "$TWEAKS_DIR/data/velocitty/palettes/Nord.palette" "$velocitty_palette_dir/Nord.palette"; then
-        printfc "$NORD_GREEN" "Installed Velocitty Nord palette"
-    else
-        printfc "$NORD_RED" "Could not install Velocitty Nord palette"
+    # Velocitty uses the case-sensitive filename stem as the palette ID.
+    if [[ ! -r /usr/share/velocitty/palettes/nord.palette ]]; then
+        printfc "$NORD_YELLOW" "Velocitty's built-in Nord palette is missing. Update Velocitty to use it."
+    elif _twk_ensure_gsetting org.x.velocitty palette "'nord'"; then
+        # Only remove an unmodified copy installed by older versions of twk.
+        local old_palette="$HOME/.local/share/velocitty/palettes/Nord.palette"
+        local old_hash=0f1031abc1db5b826ea531a5fd53c0249482b50d1391d2dfd050788c7ddd3380
+        if [[ -f "$old_palette" && ! -L "$old_palette" ]] &&
+            [[ "$(sha256sum < "$old_palette")" == "$old_hash  -" ]]; then
+            rm -- "$old_palette" || return 1
+            printfc "$NORD_GREEN" "Removed the old Velocitty Nord palette"
+        fi
     fi
-    _twk_ensure_gsetting org.x.velocitty palette "'Nord'" || true
     _twk_ensure_gsetting org.x.velocitty color-scheme "'dark'" || true
 
     # Wallpaper slideshow. Register the folder, set an initial real image so the
@@ -660,7 +665,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
     printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
-    printfc "$NORD_SNOW_1" "  - Velocitty: install and select Nord palette"
+    printfc "$NORD_SNOW_1" "  - Velocitty: select built-in Nord and remove the old unmodified twk palette"
     printfc "$NORD_SNOW_1" "  - Enable switcheroo-control so app right-click menus offer Run with dedicated GPU"
     printfc "$NORD_SNOW_1" "  - Register ~/Pictures/my-wallpapers, select an image, then enable its 10 min slideshow"
     printfc "$NORD_SNOW_1" "  - Remove Hibernate from the system-controls applet"
