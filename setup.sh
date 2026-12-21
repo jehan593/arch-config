@@ -107,20 +107,7 @@ printfc "$GREEN" "Created ~/.config/arch-config-files (owned by %s)" "$USER"
 printfc "$BLUE" "\n>Linking Home Files\n"
 
 _home_file_action() {
-    local src="$1" target="$2"
-    mkdir -p "$(dirname "$target")"
-
-    if [[ -L "$target" && "$target" -ef "$src" ]]; then
-        return 0
-    fi
-    if [[ -e "$target" || -L "$target" ]]; then
-        local backup="$target.bak.$(date +%Y%m%d_%H%M%S)"
-        mv "$target" "$backup"
-        printfc "$YELLOW" "Backed up existing %s to %s" "$(basename "$target")" "$(basename "$backup")"
-    fi
-
-    ln -sf "$src" "$target"
-    printfc "$GREEN" "Linked %s" "${target/#$HOME/\~}"
+    _install_managed_link "$1" "$2" || printfc "$RED" "Failed to install %s" "$2"
 }
 _each_home_file
 
@@ -427,26 +414,7 @@ if [[ -n "$GTK_THEME" && -d "$THEME_GTK4_DIR" ]]; then
         src="$THEME_GTK4_DIR/$gtk4_item"
         dest="$GTK4_CONFIG_DIR/$gtk4_item"
         [[ -e "$src" || -L "$src" ]] || continue
-        if [[ -L "$dest" && "$(readlink -f "$dest")" == "$(readlink -f "$src")" ]]; then
-            printfc "$GREEN" "GTK4 theme %s already linked." "$gtk4_item"
-        elif [[ -e "$dest" && ! -L "$dest" ]]; then
-            backup="$dest.bak.$(date +%s)"
-            if cp -a "$dest" "$backup"; then
-                printfc "$YELLOW" "Backed up existing %s to %s" "$dest" "$backup"
-            else
-                printfc "$RED" "Failed to back up %s, skipping." "$dest"
-                continue
-            fi
-            if ln -sfn "$src" "$dest"; then
-                printfc "$GREEN" "Linked GTK4 theme %s -> %s" "$gtk4_item" "$src"
-            else
-                printfc "$RED" "Failed to link GTK4 theme %s" "$gtk4_item"
-            fi
-        elif ln -sfn "$src" "$dest"; then
-            printfc "$GREEN" "Linked GTK4 theme %s -> %s" "$gtk4_item" "$src"
-        else
-            printfc "$RED" "Failed to link GTK4 theme %s" "$gtk4_item"
-        fi
+        _install_managed_link "$src" "$dest" || printfc "$RED" "Failed to install GTK4 link: %s" "$dest"
     done
 else
     printfc "$YELLOW" "GTK4 theme directory not found for %s, skipping libadwaita theme links." "${GTK_THEME:-<unset>}"

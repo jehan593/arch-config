@@ -41,3 +41,54 @@ _each_tool_file() {
         _tool_file_action "$name" "$src"
     done
 }
+
+# Recognize only our fixed backup and the two timestamp formats used by older
+# releases. Prefer the fixed backup, otherwise the newest legacy timestamp.
+_link_backup_path() {
+    local target="$1" file latest=""
+    if [[ ! -e "$target.arch-config.bak" && ! -L "$target.arch-config.bak" ]]; then
+        for file in "$target".bak.*; do
+            [[ ${file#"$target.bak."} =~ ^([0-9]{8}_[0-9]{6}|[0-9]{10})$ ]] || continue
+            [[ -e "$file" || -L "$file" ]] && latest="$file"
+        done
+    fi
+    printf '%s\n' "${latest:-$target.arch-config.bak}"
+}
+
+_install_managed_link() {
+    local src="$1" target="$2" backup moved=false
+    [[ -L "$target" && "$(readlink "$target")" == "$src" ]] && return 0
+    mkdir -p "$(dirname "$target")" || return 1
+    if [[ -e "$target" || -L "$target" ]]; then
+        backup="$(_link_backup_path "$target")"
+        if [[ -e "$backup" || -L "$backup" ]]; then
+            printfc "$YELLOW" "Keeping %s because a backup already exists at %s" "$target" "$backup"
+            return 0
+        fi
+        mv -T -- "$target" "$backup" || return 1
+        moved=true
+    fi
+    if ! ln -sT -- "$src" "$target"; then
+        if [[ "$moved" == true ]]; then
+            mv -nT -- "$backup" "$target"
+        fi
+        return 1
+    fi
+    printfc "$GREEN" "Linked %s" "$target"
+}
+
+_restore_managed_link() {
+    local src="$1" target="$2" backup
+    [[ -L "$target" && "$(readlink "$target")" == "$src" ]] || return 0
+    backup="$(_link_backup_path "$target")"
+    rm -- "$target" || return 1
+    if [[ -e "$backup" || -L "$backup" ]]; then
+        if ! mv -T -- "$backup" "$target"; then
+            ln -sT -- "$src" "$target"
+            return 1
+        fi
+        printfc "$GREEN" "Restored %s" "$target"
+    else
+        printfc "$GREEN" "Removed symlink: %s" "$target"
+    fi
+}

@@ -79,23 +79,7 @@ fi
 printfc "$BLUE" "\n>Removing Home Files\n"
 
 _home_file_action() {
-    local src="$1" target="$2"
-    if [[ -L "$target" ]]; then
-        rm "$target"
-        printfc "$GREEN" "Removed symlink: %s" "${target/#$HOME/\~}"
-
-        local backups=("$target".bak.*)
-        if [[ -e "${backups[0]}" ]]; then
-            local latest="${backups[-1]}"
-            mv "$latest" "$target"
-            printfc "$GREEN" "Restored backup: %s" "${target/#$HOME/\~}"
-            if [[ ${#backups[@]} -gt 1 ]]; then
-                printfc "$YELLOW" "%s older backup(s) of %s remain, not auto-restored" "$(( ${#backups[@]} - 1 ))" "${target/#$HOME/\~}"
-            fi
-        fi
-    else
-        printfc "$YELLOW" "Not a symlink, skipping: %s" "${target/#$HOME/\~}"
-    fi
+    _restore_managed_link "$1" "$2" || printfc "$RED" "Failed to restore %s" "$2"
 }
 _each_home_file
 
@@ -374,14 +358,11 @@ for entry in "${THEME_SETTINGS[@]}"; do
 done
 THEME_GTK4_DIR="/usr/share/themes/${GTK_THEME}/gtk-4.0"
 GTK4_CONFIG_DIR="$HOME/.config/gtk-4.0"
-if [[ -n "$GTK_THEME" && -d "$THEME_GTK4_DIR" ]]; then
+if [[ -n "$GTK_THEME" ]]; then
     for gtk4_item in gtk.css gtk-dark.css assets; do
         src="$THEME_GTK4_DIR/$gtk4_item"
         dest="$GTK4_CONFIG_DIR/$gtk4_item"
-        if [[ -L "$dest" && "$(readlink -f "$dest")" == "$(readlink -f "$src")" ]]; then
-            rm -f "$dest"
-            printfc "$GREEN" "Removed GTK4 theme link: %s" "$dest"
-        fi
+        _restore_managed_link "$src" "$dest" || printfc "$RED" "Failed to restore GTK4 link: %s" "$dest"
     done
 fi
 

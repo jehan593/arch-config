@@ -29,7 +29,11 @@ bash ~/arch-config/reset.sh
 
 1. Sets `ARCH_CONFIG_PATH` system-wide (`/etc/profile.d/arch-config.sh`).
 2. Symlinks everything under `home/` into `$HOME`, backing up any existing
-   file it would overwrite (`<file>.bak.<timestamp>`).
+   file it would overwrite once (`<file>.arch-config.bak`). GTK4 theme links
+   follow the same rule. If a local replacement and a backup both exist,
+   setup keeps both and skips that link. Reset restores the backup only
+   for links still pointing to the managed source. Older timestamped backups
+   are recognized, with the latest used when no fixed backup exists.
 3. Symlinks everything under `tools/` into `/usr/local/bin`.
 4. Copies everything under `etc/` into `/etc`, mirroring the same path
    (e.g. `etc/brave/policies/managed/arch-config.json` →
