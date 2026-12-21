@@ -1,4 +1,7 @@
 {
+  "GenAILocalFoundationalModelSettings": 1,
+  "DevToolsGenAiSettings": 2,
+  "DefaultBrowserSettingEnabled": false,
   "BraveRewardsDisabled": true,
   "BraveWalletDisabled": true,
   "BraveVPNDisabled": 1,

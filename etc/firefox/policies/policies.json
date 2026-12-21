@@ -1,5 +1,8 @@
 {
   "policies": {
+    "VisualSearchEnabled": false,
+    "IPProtectionAvailable": false,
+    "DontCheckDefaultBrowser": true,
     "DisableTelemetry": true,
     "DisableFeedbackCommands": true,
     "ManualAppUpdateOnly": true,
