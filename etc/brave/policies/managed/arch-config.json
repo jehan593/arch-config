@@ -16,6 +16,7 @@
   "BravePlaylistEnabled": false,
   "ShoppingListEnabled": false,
   "MetricsReportingEnabled": false,
+  "WebRtcEventLogCollectionAllowed": false,
   "UrlKeyedAnonymizedDataCollectionEnabled": false,
   "FeedbackSurveysEnabled": false,
   "UserFeedbackAllowed": false,

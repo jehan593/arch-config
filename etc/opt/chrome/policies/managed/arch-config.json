@@ -20,6 +20,7 @@
   "ShoppingListEnabled": false,
   "PromotionsEnabled": false,
   "MetricsReportingEnabled": false,
+  "WebRtcEventLogCollectionAllowed": false,
   "UrlKeyedAnonymizedDataCollectionEnabled": false,
   "DomainReliabilityAllowed": false,
   "DnsOverHttpsMode": "automatic",
