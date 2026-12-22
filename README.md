@@ -43,6 +43,7 @@ bash ~/arch-config/reset.sh
 6. Installs the package list in `helpers/pkg-list.sh` plus theme packages.
 7. Adds a passwordless-sudo rule scoped to `updatedb` only.
 8. Enables `Color`/`ILoveCandy` in `pacman.conf`.
+   Setup disables an enabled pkgstats timer. Reset re-enables and starts it only if setup disabled it.
 9. Clones every repo in `helpers/repo-list.sh` into `$HOME` (currently the
    [wallpapers repo](https://github.com/jehan593/my-wallpapers) →
    `~/Pictures/my-wallpapers`, plus several browser-extension repos →

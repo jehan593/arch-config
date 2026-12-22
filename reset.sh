@@ -188,6 +188,12 @@ else
     printfc "$YELLOW" "ILoveCandy not found, skipping."
 fi
 
+marker="$HOME/.config/arch-config-files/pkgstats.timer"
+if [[ -f "$marker" ]]; then
+    sudo systemctl enable --now pkgstats.timer && rm -f "$marker" \
+        || printfc "$RED" "Failed to restore pkgstats.timer."
+fi
+
 # ==============================================================================
 # 8. STOP AND REMOVE wgm
 # ==============================================================================

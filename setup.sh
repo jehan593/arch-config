@@ -311,6 +311,12 @@ else
     printfc "$GREEN" "ILoveCandy already set."
 fi
 
+# Record only timers we disable.
+if [[ $(systemctl is-enabled pkgstats.timer 2>/dev/null) == enabled ]]; then
+    sudo systemctl disable --now pkgstats.timer && touch "$HOME/.config/arch-config-files/pkgstats.timer" \
+        || printfc "$RED" "Failed to disable weekly pkgstats reporting."
+fi
+
 # ==============================================================================
 # 12. CLONE REPOS
 # ==============================================================================
