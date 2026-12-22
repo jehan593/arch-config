@@ -28,6 +28,7 @@ bash ~/arch-config/reset.sh
 ## What `setup.sh` does
 
 1. Sets `ARCH_CONFIG_PATH` system-wide (`/etc/profile.d/arch-config.sh`).
+   The same profile script opts PowerShell and the .NET CLI out of telemetry.
 2. Symlinks everything under `home/` into `$HOME`, backing up any existing
    file it would overwrite once (`<file>.arch-config.bak`). GTK4 theme links
    follow the same rule. If a local replacement and a backup both exist,
@@ -113,5 +114,7 @@ missing.
   `etc/`
 - **Firefox prefs**: [Betterfox](https://github.com/yokoffing/Betterfox)
   baseline, pruned/extended by `data/firefox/` and applied by `upf`
+- Setup disables VS Code experiments, release notes on update and extension recommendations.
+- The Cinnamon Setup tweak disables recent-file tracking.
 - **App config**: Nord themes for Codex, OpenCode CLI, T3 Code and Zed, plus
   MartianMono fonts in T3 Code/Zed — merged into existing config by `setup.sh`

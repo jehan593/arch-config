@@ -590,6 +590,7 @@ _twk_apply_cinnamon_setup() {
 
     # Nemo defaults (only these keys)
     _twk_ensure_gsetting org.nemo.preferences default-folder-viewer "'compact-view'" || true
+    _twk_ensure_gsetting org.cinnamon.desktop.privacy remember-recent-files "false" || true
     _twk_ensure_gsetting org.nemo.preferences show-hidden-files "true" || true
 
     # Install the GtkSourceView style before selecting it in Xed.
@@ -676,6 +677,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
     printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, python-xlib, switcheroo-control, and AUR envycontrol if missing"
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
+    printfc "$NORD_SNOW_1" "  - Disable Cinnamon recent-file tracking"
     printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
     printfc "$NORD_SNOW_1" "  - Velocitty: select built-in Nord and remove the old unmodified twk palette"

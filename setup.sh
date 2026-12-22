@@ -53,6 +53,7 @@ printfc "$GREEN" "Sudo authenticated."
 printfc "$BLUE" "\n>Environment Variable\n"
 
 if printf '%s\n' "export ARCH_CONFIG_PATH=\"$DOTDIR\"" \
+    "export POWERSHELL_TELEMETRY_OPTOUT=1" "export DOTNET_CLI_TELEMETRY_OPTOUT=1" \
     'if [ -z "$QT_QPA_PLATFORMTHEME" ] && [ -f /usr/lib/qt6/plugins/platformthemes/libqt6ct.so ]; then export QT_QPA_PLATFORMTHEME=qt6ct; fi' | sudo tee /etc/profile.d/arch-config.sh > /dev/null && sudo chmod 644 /etc/profile.d/arch-config.sh; then
     printfc "$GREEN" "ARCH_CONFIG_PATH set to %s" "$DOTDIR"
 else
