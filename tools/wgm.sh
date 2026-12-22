@@ -264,7 +264,8 @@ wgm_rm() {
     fi
 
     printfc "$NORD_BLUE" "\n>Removing Profile"
-    rm -f "$target"
+    _wgm_remove_instance "$target" || return 1
+    rm -f "$target" || return 1
     printfc "$NORD_GREEN" "Profile removed"
     printfc "$NORD_GREEN" "Backup: %s" "$backup_file"
 }

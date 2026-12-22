@@ -204,17 +204,8 @@ source "$DOTDIR/helpers/wgm-helper.sh"
 _wgm_set_paths "$HOME"
 WGM_BACKUP="$BACKUP_ROOT"
 
-active=$(_get_active_tunnel)
-
-if [[ -n "$active" ]]; then
-    if sudo systemctl disable --now "wg-quick@$active"; then
-        printfc "$GREEN" "Stopped tunnel: %s" "$active"
-        sudo rm -f "$WG_DIR/$active.conf"
-    else
-        printfc "$RED" "Failed to stop tunnel: %s" "$active"
-    fi
-else
-    printfc "$YELLOW" "No active tunnel found, skipping."
+if sudo test -f "$WARP_CONF"; then
+    _wgm_remove_instance "$WARP_CONF" || exit 1
 fi
 
 if sudo test -d "$CONFIGS_DIR"; then
@@ -225,9 +216,11 @@ if sudo test -d "$CONFIGS_DIR"; then
         sudo mkdir -p "$WGM_BACKUP"
         for conf in "${confs[@]}"; do
             if sudo cp "$conf" "$WGM_BACKUP/"; then
+                _wgm_remove_instance "$conf" || exit 1
                 printfc "$GREEN" "Backed up: %s" "$(basename "$conf")"
             else
                 printfc "$RED" "Failed to back up: %s" "$(basename "$conf")"
+                exit 1
             fi
         done
         sudo chown -R "$USER:$USER" "$WGM_BACKUP"

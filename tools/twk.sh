@@ -774,17 +774,89 @@ PY
     rm -f "$tmp"
 }
 
+_twk_opensnitch() {
+    local app pattern action name rule config base=/etc/opensnitchd/arch-config
+    local dir="$base/rules" unit=arch-config-opensnitch.service
+    local file="/etc/systemd/system/$unit"
+    case "$1" in
+        04) app=fdm; pattern='/opt/freedownloadmanager/fdm' ;;
+        05) app=ovd; pattern='/usr/bin/open-video-downloader|/.+/com[.]jelleglebbeek[.]youtube-dl-gui/bin/(yt-dlp|ffmpeg|ffprobe|deno|AtomicParsley)' ;;
+        06) app=firefox; pattern='/usr/lib/firefox/firefox(-bin)?' ;;
+        07) app=mullvad; pattern='/opt/mullvad-browser/mullvadbrowser([.]real)?' ;;
+    esac
+    if [[ $2 == revert ]]; then
+        sudo test -d "$dir" || return 0
+        sudo rm -f -- "$dir/00-arch-config-$app-"{allow,deny}.json || return 1
+        local remaining
+        remaining=$(sudo find "$dir" -name '00-arch-config-*-deny.json' -print -quit) || return 1
+        if [[ -z "$remaining" ]]; then
+            if sudo test -f "$file"; then
+                sudo systemctl disable --now "$unit" || return 1
+                sudo rm -f "$file" && sudo systemctl daemon-reload || return 1
+            fi
+            sudo rm -f "$base/config.json" "$base/system-fw.json" || return 1
+        fi
+        return 0
+    fi
+    _twk_install_pkg opensnitch || return 1
+    if systemctl is-active --quiet opensnitchd.service || systemctl is-enabled --quiet opensnitchd.service; then
+        printfc "$NORD_RED" "Existing OpenSnitch service detected. Leaving it unchanged."
+        return 1
+    fi
+    # Use a separate headless instance. Never import GUI rules or manage UFW.
+    sudo mkdir -p "$dir" || return 1
+    config=$(sudo jq --arg base "$base" '
+        .Firewall = "nftables" | .DefaultAction = "allow" | .InterceptUnknown = false |
+        .Rules.Path = ($base + "/rules/") | .FwOptions.ConfigPath = ($base + "/system-fw.json") |
+        .FwOptions.QueueBypass = true | .Internal.FlushConnsOnStart = false |
+        .Server.Address = "unix:///run/arch-config-opensnitch/ui.sock"
+    ' /etc/opensnitchd/default-config.json) || return 1
+    sudo tee "$base/system-fw.json" >/dev/null <<< '{"Enabled":false,"Version":1,"SystemRules":[]}' || return 1
+    sudo tee "$base/config.json" >/dev/null <<< "$config" || return 1
+    # Priority rules run in name order. Allow localhost before denying other destinations.
+    for action in allow deny; do
+        name="00-arch-config-$app-$action"
+        rule=$(jq -n --arg name "$name" --arg action "$action" --arg path "^($pattern)$" '
+            {type:"regexp", operand:"process.path", sensitive:true, data:$path} as $process |
+            {name:$name, action:$action, enabled:true, precedence:true, duration:"always",
+             created:(now|todate), updated:(now|todate),
+             operator:(if $action == "deny" then $process else
+                {type:"list", operand:"list", list:[$process,
+                    {type:"regexp", operand:"dest.ip", data:"^(127[.].*|::1)$"}]} end)}') || return 1
+        # OpenSnitch 1.7 watches write events, not renames.
+        sudo tee "$dir/$name.json" >/dev/null <<< "$rule" || return 1
+    done
+    sudo tee "$file" >/dev/null <<EOF || return 1
+[Unit]
+Description=OpenSnitch outbound restrictions for selected arch-config apps
+After=ufw.service
+Conflicts=opensnitchd.service
+[Service]
+RuntimeDirectory=arch-config-opensnitch
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/opensnitchd -config-file $base/config.json
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+EOF
+    sudo systemctl daemon-reload && sudo systemctl enable --now "$unit"
+}
+
 _twk_registry() {
     cat <<'EOF'
 01|Cinnamon Setup|Restore Cinnamon panel/layout, applets, default apps and Nemo/Xed defaults
 02|GRUB Tweak|Install Nord GRUB theme, disable timeout, enable OS prober, add TTY boot entry
 03|LightDM Setup|Set Slick Greeter layout, Nord themes, background, and Num Lock
+04|FDM loopback|OpenSnitch outbound rules for Free Download Manager
+05|OVD loopback|OpenSnitch outbound rules for Open Video Downloader and bundled helpers
+06|Firefox loopback|OpenSnitch outbound rules for Firefox
+07|Mullvad Browser loopback|OpenSnitch outbound rules for Mullvad Browser
 EOF
 }
 
 _twk_has_revert() {
     case "$1" in
-        02) return 0 ;;
+        02|04|05|06|07) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -805,6 +877,7 @@ _twk_run() {
         03)
             if [[ "$mode" == "revert" ]]; then printfc "$NORD_YELLOW" "No revert defined for: LightDM Setup"; else _twk_apply_lightdm; fi
             ;;
+        04|05|06|07) _twk_opensnitch "$id" "$mode" ;;
         *) printfc "$NORD_RED" "Unknown tweak: %s" "$id"; return 1 ;;
     esac
 }
@@ -812,6 +885,10 @@ _twk_run() {
 _twk_preview() {
     local id="$1"
     case "$id" in
+        04|05|06|07)
+            printfc "$NORD_SNOW_1" "  - Install headless OpenSnitch for selected apps only. Unmatched connections pass through to UFW."
+            printfc "$NORD_SNOW_1" "  - Last revert stops the managed service. UFW stays unchanged. Restart the app after changes."
+            ;;
         01) _twk_preview_cinnamon_setup ;;
         02) _twk_preview_grub ;;
         03)
@@ -922,9 +999,16 @@ if [[ "${TWK_YES:-}" != "1" ]]; then
     fi
 fi
 
+failed=0
 for id in "${chosen_ids[@]}"; do
     line=$(printf '%s\n' "${_TWK_LINES[@]}" | grep "^${id}|" | head -n1)
     IFS='|' read -r _ name _ <<< "$line"
     printfc "$NORD_BLUE" "\n[%s] %s (%s)" "$id" "$name" "$TWK_MODE"
-    _twk_run "$id" "$TWK_MODE"
+    if _twk_run "$id" "$TWK_MODE"; then
+        printfc "$NORD_GREEN" "%s completed" "$name"
+    else
+        printfc "$NORD_RED" "%s failed" "$name"
+        failed=1
+    fi
 done
+exit "$failed"

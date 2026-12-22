@@ -74,6 +74,24 @@ reset.sh      Uninstaller
 | `wpm {add,ls,rm,start,stop,restart}` | Manage `wireproxy` SOCKS5 tunnels as systemd services |
 | `timer <duration>` | Fullscreen countdown timer (e.g. `timer 25m`, `timer 1h30m`) |
 
+### Optional OpenSnitch outbound rules
+
+Use `twk 04` for FDM, `05` for Open Video Downloader and bundled helpers,
+`06` for Firefox or `07` for Mullvad Browser. These install OpenSnitch and enable
+`arch-config-opensnitch.service` with separate rules and no GUI prompts.
+Its general firewall is disabled. UFW keeps its current rules. OpenSnitch
+still inspects new outbound connections system-wide and allows unmatched
+traffic by default. An active or enabled stock daemon prevents installation.
+Rules target standard Arch executable paths across users. Set a local proxy
+separately and restart the app. Only new connections attributed to matching
+executables are covered. Unidentified processes, other builds and earlier
+priority rules can bypass this restriction. Verify after firewall reloads.
+Revert with e.g. `twk -r 06`. Reverting the last app removes the managed unit and leaves the package installed.
+
+WGM checks for matching copies in `/etc/wireguard` before profile removal
+and reset. It disables even stopped wg-quick instances with matching configs
+and leaves differing copies alone.
+
 ## Shell environment (`home/.bashrc`)
 
 Requires `fzf`, `yay`, `git`, `curl`, `xclip`, `checkupdates`, `paccache`,

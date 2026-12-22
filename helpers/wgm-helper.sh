@@ -42,3 +42,18 @@ _wgm_dns_to_resolved() {
     _wgm_resolved_ensure || return 1
     sed -i "/^\[Interface\]/a PostUp = resolvectl dns %i $servers; resolvectl domain %i ~.\nPostDown = resolvectl revert %i" "$conf"
 }
+
+# wg-quick instances share a template. Only remove an exact WGM copy.
+_wgm_remove_instance() {
+    local profile="$1" name="${1##*/}" elevated=()
+    name=${name%.conf}
+    [[ $name =~ ^[a-zA-Z0-9_=+.-]{1,15}$ ]] || return 0
+    (( EUID == 0 )) || elevated=(sudo)
+    "${elevated[@]}" test -e "$WG_DIR/$name.conf" || return 0
+    if ! "${elevated[@]}" cmp -s "$profile" "$WG_DIR/$name.conf"; then
+        echo "Keeping unrelated or modified $WG_DIR/$name.conf" >&2
+        return 0
+    fi
+    "${elevated[@]}" systemctl disable --now "wg-quick@$name.service" &&
+        "${elevated[@]}" rm -f -- "$WG_DIR/$name.conf"
+}
