@@ -485,6 +485,7 @@ _twk_apply_cinnamon_setup() {
     printfc "$NORD_BLUE" "\n>Cinnamon Setup\n"
 
     # Packages/apps
+    _twk_install_pkg xclip || return 1
     _twk_install_pkg xed || true
     _twk_install_pkg unfold || true
     _twk_install_pkg velocitty || true
@@ -593,6 +594,13 @@ _twk_apply_cinnamon_setup() {
     _twk_ensure_gsetting org.cinnamon.desktop.privacy remember-recent-files "false" || true
     _twk_ensure_gsetting org.nemo.preferences show-hidden-files "true" || true
 
+    local action
+    local actions_dir="${XDG_DATA_HOME:-$HOME/.local/share}/nemo/actions"
+    for action in arch-config-{copy-path,localsend}.nemo_action; do
+        [[ -e "$actions_dir/$action" || -L "$actions_dir/$action" ]] && continue
+        install -Dm644 "$TWEAKS_DIR/data/cinnamon/$action" "$actions_dir/$action" || return 1
+    done
+
     # Install the GtkSourceView style before selecting it in Xed.
     local xed_style_dir
     for xed_style_dir in "$HOME/.local/share/gtksourceview-3.0/styles" "$HOME/.local/share/gtksourceview-4/styles" "$HOME/.local/share/gtksourceview-4.0/styles"; do
@@ -678,7 +686,8 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, python-xlib, switcheroo-control, and AUR envycontrol if missing"
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
     printfc "$NORD_SNOW_1" "  - Disable Cinnamon recent-file tracking"
-    printfc "$NORD_SNOW_1" "  - Nemo: compact view + show hidden files (only these keys)"
+    printfc "$NORD_SNOW_1" "  - Nemo: compact view, show hidden files and add Copy Absolute Path for files and folders"
+    printfc "$NORD_SNOW_1" "  - Nemo: show Send with LocalSend when LocalSend is installed"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
     printfc "$NORD_SNOW_1" "  - Velocitty: select built-in Nord and remove the old unmodified twk palette"
     printfc "$NORD_SNOW_1" "  - Enable switcheroo-control so app right-click menus offer Run with dedicated GPU"

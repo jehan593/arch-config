@@ -1,0 +1,10 @@
+[Nemo Action]
+Active=true
+Name=Copy Absolute Path
+Comment=Copy full paths including file or folder names, one per line
+Icon-Name=edit-copy
+Exec=python3 -c 'import sys, subprocess; subprocess.run(["xclip", "-selection", "clipboard"], input=chr(10).join(sys.argv[1:]).encode(), check=True)' %F
+Selection=notnone
+Extensions=any;
+UriScheme=file
+Dependencies=python3;xclip;

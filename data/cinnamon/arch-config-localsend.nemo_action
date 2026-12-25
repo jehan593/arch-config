@@ -1,0 +1,10 @@
+[Nemo Action]
+Active=true
+Name=Send with LocalSend
+Comment=Open LocalSend with the selected files and folders
+Icon-Name=localsend
+Exec=localsend %F
+Selection=notnone
+Extensions=any;
+UriScheme=file
+Dependencies=localsend;
