@@ -8,14 +8,14 @@
 # Helpers print data only; the caller formats the output.
 # Format per line: name|path|format|settings
 #   json: settings is a JSON object, deep-merged into the file
-#   toml: settings is space-separated key=value pairs (dotted = table.key)
+#   toml: settings is the path to a TOML file containing managed settings
 
 _config_merge_targets() {
     cat <<EOF
 OpenCode|$HOME/.config/opencode/opencode.jsonc|json|{"update":"disable","share":"disabled"}
 OpenCode CLI|$HOME/.config/opencode/cli.json|json|{"theme":{"name":"nord","mode":"system"}}
 Antigravity CLI|$HOME/.gemini/antigravity-cli/settings.json|json|{"showTips":false,"showFeedbackSurvey":false}
-Codex|$HOME/.codex/config.toml|toml|check_for_update_on_startup=false analytics.enabled=false feedback.enabled=false tui.theme="nord"
+Codex|$HOME/.codex/config.toml|toml|$DOTDIR/data/codex.toml
 T3 Code|$HOME/.t3/userdata/client-settings.json|json|{"browserDefaultAppearance":"system","appearanceContrast":100,"fontSizeInterface":15,"fontSizePrompt":14,"fontSizeCode":12,"fontSizeTerminal":12,"fontFamilySans":"MartianMono Nerd Font","fontFamilyCode":"MartianMono Nerd Font Mono","fontFamilyComposer":"","fontFamilyTerminal":"","fontSmoothing":true}
 VS Code|${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/settings.json|json|{"workbench.enableExperiments":false,"update.showReleaseNotes":false,"extensions.ignoreRecommendations":true}
 Zed|$HOME/.config/zed/settings.json|json|{"ui_font_family":"MartianMono Nerd Font","buffer_font_family":"MartianMono Nerd Font","markdown_preview":{"font_family":"MartianMono Nerd Font Mono"},"terminal":{"font_family":"MartianMono Nerd Font Mono"},"ui_font_size":14.0,"buffer_font_size":12.0,"theme":{"mode":"dark","light":"Nord Light","dark":"Nord Dark"},"telemetry":{"diagnostics":false,"metrics":false}}
@@ -140,53 +140,36 @@ _set_json_settings() {
     echo "changed"
 }
 
-# Sets one key in a TOML file in place. dotted = "table.key" or "key".
-_set_toml_key() {
-    local file="$1" dotted="$2" value="$3" table="" key="$2"
-    [[ "$dotted" == *.* ]] && { table="${dotted%%.*}"; key="${dotted#*.}"; }
+# Preserve comments, unrelated tables and quoted strings on nested updates.
+_merge_toml() {
+    python3 - "$1" "$2" <<'PY2'
+from collections.abc import MutableMapping
+from pathlib import Path
+import sys, tomllib, tomlkit
 
-    local -a lines=()
-    [[ -f "$file" ]] && mapfile -t lines < "$file"
+def merge(target, settings):
+    for key, value in settings.items():
+        if isinstance(value, dict):
+            if key not in target:
+                target[key] = tomlkit.table()
+            if not isinstance(target[key], MutableMapping):
+                raise ValueError(f"Expected a table for {key}")
+            merge(target[key], value)
+        else:
+            target[key] = value
 
-    local start=0 i
-    if [[ -n "$table" ]]; then
-        local header=-1
-        for i in "${!lines[@]}"; do
-            if [[ "${lines[i]//[[:space:]]/}" == "[$table]" ]]; then header=$i; break; fi
-        done
-        if (( header < 0 )); then
-            (( ${#lines[@]} > 0 )) && [[ -n "${lines[-1]//[[:space:]]/}" ]] && lines+=("")
-            lines+=("[$table]" "$key = $value")
-            printf '%s\n' "${lines[@]}" > "$file"
-            return 0
-        fi
-        start=$((header + 1))
-    fi
-
-    local end=${#lines[@]}
-    for ((i = start; i < ${#lines[@]}; i++)); do
-        if [[ "${lines[i]}" =~ ^[[:space:]]*\[ ]]; then end=$i; break; fi
-    done
-
-    for ((i = start; i < end; i++)); do
-        if [[ "${lines[i]}" =~ ^[[:space:]]*${key}[[:space:]]*= ]]; then
-            lines[i]="$key = $value"
-            printf '%s\n' "${lines[@]}" > "$file"
-            return 0
-        fi
-    done
-
-    local at=$start
-    for ((i = start; i < end; i++)); do
-        [[ -n "${lines[i]//[[:space:]]/}" ]] && at=$((i + 1))
-    done
-    lines=("${lines[@]:0:at}" "$key = $value" "${lines[@]:at}")
-    printf '%s\n' "${lines[@]}" > "$file"
+path, source = map(Path, sys.argv[1:])
+doc = tomlkit.parse(path.read_text()) if path.exists() else tomlkit.document()
+merge(doc, tomllib.loads(source.read_text()))
+result = tomlkit.dumps(doc)
+tomllib.loads(result)
+sys.stdout.write(result)
+PY2
 }
 
 # Echoes "name|path|changed|unchanged|error" per target.
 _set_config_merges() {
-    local name path format settings status tmp kv rc
+    local name path format settings status tmp rc
     while IFS='|' read -r name path format settings; do
         if [[ "$format" == "json" ]]; then
             status="$(_set_json_settings "$path" "$settings")"
@@ -199,19 +182,15 @@ _set_config_merges() {
             continue
         fi
 
-        tmp="$(mktemp)"
-        [[ -f "$path" ]] && cp "$path" "$tmp"
-        for kv in $settings; do
-            _set_toml_key "$tmp" "${kv%%=*}" "${kv#*=}"
-        done
-
-        if [[ -f "$path" ]] && cmp -s "$tmp" "$path"; then
+        tmp="$(mktemp)" || { echo "$name|$path|error: cannot create temporary file"; continue; }
+        if ! _merge_toml "$path" "$settings" > "$tmp"; then
+            echo "$name|$path|error: cannot merge TOML"
+        elif [[ -f "$path" ]] && cmp -s "$tmp" "$path"; then
             echo "$name|$path|unchanged"
-        else
-            _backup_merge_file "$path"
-            mkdir -p "$(dirname "$path")"
-            cp "$tmp" "$path"
+        elif _backup_merge_file "$path" && mkdir -p "$(dirname "$path")" && cp "$tmp" "$path"; then
             echo "$name|$path|changed"
+        else
+            echo "$name|$path|error: cannot save TOML"
         fi
         rm -f "$tmp"
     done < <(_config_merge_targets)

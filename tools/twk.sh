@@ -128,7 +128,8 @@ _twk_ensure_gsetting() {
         printfc "$NORD_SNOW_1" "Already set: %s %s" "$schema" "$key"
         return 0
     fi
-    if gsettings set "$schema" "$key" "$want"; then
+    if gsettings set "$schema" "$key" "$want" &&
+        [[ "$(gsettings get "$schema" "$key")" == "$want" ]]; then
         printfc "$NORD_GREEN" "Set: %s %s" "$schema" "$key"
     else
         printfc "$NORD_RED" "Failed to set: %s %s" "$schema" "$key"
@@ -347,25 +348,56 @@ PY
         return 1
     fi
 }
+_twk_disable_connectivity_check() {
+    # Same system-wide NetworkManager switch as Cinnamon's Privacy panel.
+    local -a property=(org.freedesktop.NetworkManager /org/freedesktop/NetworkManager
+                       org.freedesktop.NetworkManager ConnectivityCheckEnabled)
+    local current
+    current="$(busctl --system get-property "${property[@]}")" || return 1
+    [[ "$current" == "b false" ]] && return 0
+    sudo busctl --system set-property "${property[@]}" b false &&
+        [[ "$(busctl --system get-property "${property[@]}")" == "b false" ]]
+}
+
 _twk_copy_spice_config() {
     # Copy a spice config only when the target instance file is missing. This
     # preserves user customizations on rerun.
-    local rel="$1"   # e.g. Cinnamenu@json/16.json
+    local rel="$1" target="${2:-$1}"
     local src="$TWEAKS_DIR/data/cinnamon/spices/$rel"
-    local dest="$HOME/.config/cinnamon/spices/$rel"
+    local dest="$HOME/.config/cinnamon/spices/$target"
     if [[ ! -f "$src" ]]; then
         printfc "$NORD_RED" "Missing bundled spice config: %s" "$rel"
         return 1
     fi
     if [[ -f "$dest" ]]; then
-        printfc "$NORD_SNOW_1" "Config exists, keeping user settings: %s" "$rel"
+        # Enforce just the panel display preference, preserving other settings.
+        local key
+        case "$rel" in
+            calendar@cinnamon.org/*) key=use-custom-format ;;
+            power@cinnamon.org/*) key=labelinfo ;;
+            *) printfc "$NORD_SNOW_1" "Config exists, keeping user settings: %s" "$target"; return 0 ;;
+        esac
+        python3 - "$src" "$dest" "$key" <<'PY2' || return 1
+import json, sys
+from pathlib import Path
+from gi.repository import GLib
+
+source, dest = map(Path, sys.argv[1:3])
+key = sys.argv[3]
+default = json.loads(source.read_text())[key]
+settings = json.loads(dest.read_text())
+if key not in settings or settings[key].get("value") != default["value"]:
+    settings.setdefault(key, default)["value"] = default["value"]
+    GLib.file_set_contents(str(dest), json.dumps(settings, indent=4, ensure_ascii=False).encode())
+PY2
+        printfc "$NORD_GREEN" "Verified: %s %s" "$target" "$key"
         return 0
     fi
     mkdir -p "$(dirname "$dest")"
     if cp "$src" "$dest"; then
-        printfc "$NORD_GREEN" "Installed spice config: %s" "$rel"
+        printfc "$NORD_GREEN" "Installed spice config: %s" "$target"
     else
-        printfc "$NORD_RED" "Failed to install spice config: %s" "$rel"
+        printfc "$NORD_RED" "Failed to install spice config: %s" "$target"
         return 1
     fi
 }
@@ -481,19 +513,56 @@ PY2
     fi
 }
 
+_twk_random_account_picture() {
+    python3 - "$HOME/Pictures/my-wallpapers/win7-account-pictures" <<'PY2'
+import os, random, subprocess, sys, tempfile
+from pathlib import Path
+import gi
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, GLib
+
+folder = Path(sys.argv[1])
+images = [p for p in folder.glob("*") if p.is_file() and
+          p.suffix.lower() in {".bmp", ".png", ".jpg", ".jpeg", ".webp"}]
+if not images:
+    print(f"No account pictures in {folder}, skipping")
+    sys.exit(0)
+
+random.shuffle(images)
+for image in images:
+    try:
+        icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(image), 256, 256, True)
+        break
+    except GLib.Error:
+        continue
+else:
+    sys.exit(f"No readable account pictures in {folder}")
+
+# AccountsService copies the PNG before SetIconFile returns.
+with tempfile.NamedTemporaryFile(suffix=".png") as tmp:
+    icon.savev(tmp.name, "png", [], [])
+    subprocess.run(["busctl", "--system", "call", "org.freedesktop.Accounts",
+                    f"/org/freedesktop/Accounts/User{os.getuid()}",
+                    "org.freedesktop.Accounts.User", "SetIconFile", "s", tmp.name],
+                   check=True)
+print(f"Set account picture: {image.name}")
+PY2
+}
+
 _twk_apply_cinnamon_setup() {
     printfc "$NORD_BLUE" "\n>Cinnamon Setup\n"
 
+    local failed=0
     # Packages/apps
     _twk_install_pkg xclip || return 1
-    _twk_install_pkg xed || true
-    _twk_install_pkg unfold || true
-    _twk_install_pkg velocitty || true
-    _twk_install_pkg gnome-calculator || true
-    _twk_install_pkg xorg-xkill || true
-    _twk_install_pkg python-xlib || true
-    _twk_install_pkg switcheroo-control || true
-    _twk_install_aur_pkg envycontrol || true
+    _twk_install_pkg xed || failed=1
+    _twk_install_pkg unfold || failed=1
+    _twk_install_pkg velocitty || failed=1
+    _twk_install_pkg gnome-calculator || failed=1
+    _twk_install_pkg xorg-xkill || failed=1
+    _twk_install_pkg python-xlib || failed=1
+    _twk_install_pkg switcheroo-control || failed=1
+    _twk_install_aur_pkg envycontrol || failed=1
     # Cinnamon's "Run with dedicated GPU" right-click item comes from libxapp,
     # which only lists a second GPU when this system service is running.
     if pacman -Qi switcheroo-control &>/dev/null && { ! systemctl is-enabled --quiet switcheroo-control.service || ! systemctl is-active --quiet switcheroo-control.service; }; then
@@ -502,6 +571,7 @@ _twk_apply_cinnamon_setup() {
             printfc "$NORD_GREEN" "switcheroo-control enabled"
         else
             printfc "$NORD_YELLOW" "Could not enable switcheroo-control"
+            failed=1
         fi
     elif pacman -Qi switcheroo-control &>/dev/null; then
         printfc "$NORD_SNOW_1" "Already enabled: switcheroo-control"
@@ -513,6 +583,7 @@ _twk_apply_cinnamon_setup() {
             printfc "$NORD_GREEN" "Removed: gnome-terminal"
         else
             printfc "$NORD_YELLOW" "Could not remove gnome-terminal (may be required); leaving it installed"
+            failed=1
         fi
     else
         printfc "$NORD_SNOW_1" "Not installed: gnome-terminal"
@@ -525,43 +596,35 @@ _twk_apply_cinnamon_setup() {
     # are stock Cinnamon applets.
     local sp
     for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka envycontrol@zamszowy betterlock force-quit@cinnamon.org; do
-        _twk_install_spice applet "$sp" || true
+        _twk_install_spice applet "$sp" || failed=1
     done
-    _twk_patch_system_controls_hibernate || true
+    _twk_patch_system_controls_hibernate || failed=1
 
     # Panel position + layout (removes extra applets, preserves existing IDs)
-    _twk_ensure_gsetting org.cinnamon panels-enabled "['1:0:top']" || true
-    _twk_apply_cinnamon_layout || true
+    _twk_ensure_gsetting org.cinnamon panels-enabled "['1:0:top']" || failed=1
+    _twk_apply_cinnamon_layout || failed=1
 
     # Applet settings: copy only when the target config file is missing, so user
     # customizations survive reruns. Use the actual instance IDs in the layout.
-    local id src dest
-    id="$(_twk_resolve_spice_instance Cinnamenu@json 16)"
-    src="$TWEAKS_DIR/data/cinnamon/spices/Cinnamenu@json/16.json"
-    dest="$HOME/.config/cinnamon/spices/Cinnamenu@json/${id}.json"
-    if [[ -z "$id" ]]; then printfc "$NORD_RED" "Could not resolve instance id for Cinnamenu@json"; elif [[ -f "$dest" ]]; then printfc "$NORD_SNOW_1" "Config exists, keeping user settings: Cinnamenu@json/${id}.json"; else mkdir -p "$(dirname "$dest")" && cp "$src" "$dest" && printfc "$NORD_GREEN" "Installed spice config: Cinnamenu@json/${id}.json"; fi
-
-    id="$(_twk_resolve_spice_instance calendar@cinnamon.org 13)"
-    src="$TWEAKS_DIR/data/cinnamon/spices/calendar@cinnamon.org/13.json"
-    dest="$HOME/.config/cinnamon/spices/calendar@cinnamon.org/${id}.json"
-    if [[ -z "$id" ]]; then printfc "$NORD_RED" "Could not resolve instance id for calendar@cinnamon.org"; elif [[ -f "$dest" ]]; then printfc "$NORD_SNOW_1" "Config exists, keeping user settings: calendar@cinnamon.org/${id}.json"; else mkdir -p "$(dirname "$dest")" && cp "$src" "$dest" && printfc "$NORD_GREEN" "Installed spice config: calendar@cinnamon.org/${id}.json"; fi
-
-    id="$(_twk_resolve_spice_instance cornerbar@cinnamon.org 14)"
-    src="$TWEAKS_DIR/data/cinnamon/spices/cornerbar@cinnamon.org/14.json"
-    dest="$HOME/.config/cinnamon/spices/cornerbar@cinnamon.org/${id}.json"
-    if [[ -z "$id" ]]; then printfc "$NORD_RED" "Could not resolve instance id for cornerbar@cinnamon.org"; elif [[ -f "$dest" ]]; then printfc "$NORD_SNOW_1" "Config exists, keeping user settings: cornerbar@cinnamon.org/${id}.json"; else mkdir -p "$(dirname "$dest")" && cp "$src" "$dest" && printfc "$NORD_GREEN" "Installed spice config: cornerbar@cinnamon.org/${id}.json"; fi
-
-    id="$(_twk_resolve_spice_instance sound@cinnamon.org 11)"
-    src="$TWEAKS_DIR/data/cinnamon/spices/sound@cinnamon.org/sound@cinnamon.org.json"
-    for dest in "$HOME/.config/cinnamon/spices/sound@cinnamon.org/${id}.json" "$HOME/.config/cinnamon/spices/sound@cinnamon.org/sound@cinnamon.org.json"; do
-        [[ "$(basename "$dest")" == ".json" ]] && continue
-        if [[ -f "$dest" ]]; then printfc "$NORD_SNOW_1" "Config exists, keeping user settings: sound@cinnamon.org/$(basename "$dest")"; else mkdir -p "$(dirname "$dest")" && cp "$src" "$dest" && printfc "$NORD_GREEN" "Installed spice config: sound@cinnamon.org/$(basename "$dest")"; fi
+    local id src dest rel uuid default_id
+    for rel in Cinnamenu@json/16 calendar@cinnamon.org/13 cornerbar@cinnamon.org/14 printers@cinnamon.org/6; do
+        uuid="${rel%/*}"
+        default_id="${rel#*/}"
+        id="$(_twk_resolve_spice_instance "$uuid" "$default_id")"
+        if [[ -z "$id" ]]; then
+            printfc "$NORD_RED" "Could not resolve instance id for %s" "$uuid"
+            failed=1
+            continue
+        fi
+        _twk_copy_spice_config "$rel.json" "$uuid/$id.json" || failed=1
     done
 
-    id="$(_twk_resolve_spice_instance printers@cinnamon.org 6)"
-    src="$TWEAKS_DIR/data/cinnamon/spices/printers@cinnamon.org/6.json"
-    dest="$HOME/.config/cinnamon/spices/printers@cinnamon.org/${id}.json"
-    if [[ -z "$id" ]]; then printfc "$NORD_RED" "Could not resolve instance id for printers@cinnamon.org"; elif [[ -f "$dest" ]]; then printfc "$NORD_SNOW_1" "Config exists, keeping user settings: printers@cinnamon.org/${id}.json"; else mkdir -p "$(dirname "$dest")" && cp "$src" "$dest" && printfc "$NORD_GREEN" "Installed spice config: printers@cinnamon.org/${id}.json"; fi
+    id="$(_twk_resolve_spice_instance sound@cinnamon.org 11)"
+    rel="sound@cinnamon.org/sound@cinnamon.org.json"
+    if [[ -n "$id" ]]; then
+        _twk_copy_spice_config "$rel" "sound@cinnamon.org/$id.json" || failed=1
+    fi
+    _twk_copy_spice_config "$rel" || failed=1
 
     for rel in \
         "power@cinnamon.org/power@cinnamon.org.json" \
@@ -571,7 +634,7 @@ _twk_apply_cinnamon_setup() {
         "betterlock/betterlock.json" \
         "color-picker@fmete/color-picker@fmete.json" \
         "envycontrol@zamszowy/envycontrol@zamszowy.json"; do
-        _twk_copy_spice_config "$rel" || true
+        _twk_copy_spice_config "$rel" || failed=1
     done
 
     # Grouped window list: copy config only when missing, then merge required pins
@@ -581,18 +644,30 @@ _twk_apply_cinnamon_setup() {
     dest="$HOME/.config/cinnamon/spices/grouped-window-list@cinnamon.org/${id}.json"
     if [[ -z "$id" ]]; then
         printfc "$NORD_RED" "Could not resolve instance id for grouped-window-list@cinnamon.org"
+        failed=1
     else
-        _twk_merge_grouped_window_pins "$dest" "$src" || true
+        _twk_merge_grouped_window_pins "$dest" "$src" || failed=1
     fi
 
     # Default terminal = velocitty (Cinnamon reads these keys)
-    _twk_ensure_gsetting org.cinnamon.desktop.default-applications.terminal exec "'velocitty'" || true
-    _twk_ensure_gsetting org.cinnamon.desktop.default-applications.terminal exec-arg "'--'" || true
+    _twk_ensure_gsetting org.cinnamon.desktop.default-applications.terminal exec "'velocitty'" || failed=1
+    _twk_ensure_gsetting org.cinnamon.desktop.default-applications.terminal exec-arg "'--'" || failed=1
+
+    # The calendar applet uses Cinnamon's clock when use-custom-format is false.
+    _twk_ensure_gsetting org.cinnamon.desktop.interface clock-use-24h true || failed=1
+    _twk_ensure_gsetting org.cinnamon.desktop.interface clock-show-seconds true || failed=1
+    _twk_ensure_gsetting org.cinnamon.desktop.interface clock-show-date false || failed=1
+    if _twk_disable_connectivity_check; then
+        printfc "$NORD_GREEN" "NetworkManager connectivity checks disabled"
+    else
+        printfc "$NORD_RED" "Could not disable NetworkManager connectivity checks"
+        failed=1
+    fi
 
     # Nemo defaults (only these keys)
-    _twk_ensure_gsetting org.nemo.preferences default-folder-viewer "'compact-view'" || true
-    _twk_ensure_gsetting org.cinnamon.desktop.privacy remember-recent-files "false" || true
-    _twk_ensure_gsetting org.nemo.preferences show-hidden-files "true" || true
+    _twk_ensure_gsetting org.nemo.preferences default-folder-viewer "'compact-view'" || failed=1
+    _twk_ensure_gsetting org.cinnamon.desktop.privacy remember-recent-files "false" || failed=1
+    _twk_ensure_gsetting org.nemo.preferences show-hidden-files "true" || failed=1
 
     local action
     local actions_dir="${XDG_DATA_HOME:-$HOME/.local/share}/nemo/actions"
@@ -609,16 +684,18 @@ _twk_apply_cinnamon_setup() {
             :
         else
             printfc "$NORD_RED" "Could not install Xed Nord style in: %s" "$xed_style_dir"
+            failed=1
         fi
     done
 
     # Xed Nord theme (only these keys)
-    _twk_ensure_gsetting org.x.editor.preferences.editor scheme "'nord'" || true
-    _twk_ensure_gsetting org.x.editor.preferences.editor prefer-dark-theme "false" || true
+    _twk_ensure_gsetting org.x.editor.preferences.editor scheme "'nord'" || failed=1
+    _twk_ensure_gsetting org.x.editor.preferences.editor prefer-dark-theme "false" || failed=1
 
     # Velocitty uses the case-sensitive filename stem as the palette ID.
     if [[ ! -r /usr/share/velocitty/palettes/nord.palette ]]; then
         printfc "$NORD_YELLOW" "Velocitty's built-in Nord palette is missing. Update Velocitty to use it."
+        failed=1
     elif _twk_ensure_gsetting org.x.velocitty palette "'nord'"; then
         # Only remove an unmodified copy installed by older versions of twk.
         local old_palette="$HOME/.local/share/velocitty/palettes/Nord.palette"
@@ -628,15 +705,22 @@ _twk_apply_cinnamon_setup() {
             rm -- "$old_palette" || return 1
             printfc "$NORD_GREEN" "Removed the old Velocitty Nord palette"
         fi
+    else
+        failed=1
     fi
-    _twk_ensure_gsetting org.x.velocitty color-scheme "'dark'" || true
+    _twk_ensure_gsetting org.x.velocitty color-scheme "'dark'" || failed=1
+
+    if ! _twk_random_account_picture; then
+        printfc "$NORD_RED" "Failed to set the Cinnamon account picture"
+        failed=1
+    fi
 
     # Wallpaper slideshow. Register the folder, set an initial real image so the
     # desktop background is initialized, then enable rotation.
     local wallpaper_dir="$HOME/Pictures/my-wallpapers"
     if mkdir -p "$wallpaper_dir"; then
-        _twk_register_wallpaper_folder "$wallpaper_dir" || true
-        _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow delay "10" || true
+        _twk_register_wallpaper_folder "$wallpaper_dir" || failed=1
+        _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow delay "10" || failed=1
         local first_wallpaper wallpaper_uri
         first_wallpaper="$(find "$wallpaper_dir" -maxdepth 1 -type f \( \
             -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \
@@ -655,25 +739,28 @@ PY2
                 # image before enabling the legacy slideshow service.
                 local old_source
                 old_source="$(gsettings get org.cinnamon.desktop.background.slideshow image-source)"
-                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || true
+                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || failed=1
                 # Keep the current slide when the correct slideshow is running.
                 if [[ "$old_source" != "'directory://${wallpaper_dir}'" ||
                       "$(gsettings get org.cinnamon.desktop.background.slideshow slideshow-enabled)" != true ||
                       "$(gsettings get org.cinnamon.desktop.background picture-uri)" == "''" ]]; then
-                    _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || true
+                    _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || failed=1
                 fi
-                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || true
+                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || failed=1
             elif [[ $native_rc -ne 0 ]]; then
                 printfc "$NORD_RED" "Cinnamon's background API could not apply the slideshow"
+                failed=1
             fi
         else
             printfc "$NORD_YELLOW" "No image files found in wallpaper folder; slideshow stays disabled: %s" "$wallpaper_dir"
         fi
     else
         printfc "$NORD_RED" "Could not create wallpaper folder, skipping slideshow: %s" "$wallpaper_dir"
+        failed=1
     fi
 
     printfc "$NORD_YELLOW" "Note: log out/in or restart Cinnamon (Alt+F2, r) to fully apply panel/applet changes."
+    return "$failed"
 }
 
 _twk_preview_cinnamon_setup() {
@@ -681,16 +768,17 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Set panel to top (org.cinnamon panels-enabled)"
     printfc "$NORD_SNOW_1" "  - Set enabled applets to the captured layout/order (removes extra applets; keeps existing instance IDs where present)"
     printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock"
-    printfc "$NORD_SNOW_1" "  - Copy bundled applet configs only when missing (no user-setting overwrite)"
+    printfc "$NORD_SNOW_1" "  - Show battery percentage and a 24-hour clock with seconds (HH:MM:SS), without the date"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
     printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, python-xlib, switcheroo-control, and AUR envycontrol if missing"
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
-    printfc "$NORD_SNOW_1" "  - Disable Cinnamon recent-file tracking"
+    printfc "$NORD_SNOW_1" "  - Disable recent-file tracking and system-wide NetworkManager connectivity checks"
     printfc "$NORD_SNOW_1" "  - Nemo: compact view, show hidden files and add Copy Absolute Path for files and folders"
     printfc "$NORD_SNOW_1" "  - Nemo: show Send with LocalSend when LocalSend is installed"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
     printfc "$NORD_SNOW_1" "  - Velocitty: select built-in Nord and remove the old unmodified twk palette"
     printfc "$NORD_SNOW_1" "  - Enable switcheroo-control so app right-click menus offer Run with dedicated GPU"
+    printfc "$NORD_SNOW_1" "  - Randomize the account picture from ~/Pictures/my-wallpapers/win7-account-pictures on each run if available"
     printfc "$NORD_SNOW_1" "  - Register ~/Pictures/my-wallpapers, select an image, then enable its 10 min slideshow"
     printfc "$NORD_SNOW_1" "  - Remove Hibernate from the system-controls applet"
 }

@@ -1,0 +1,34 @@
+check_for_update_on_startup = false
+
+[analytics]
+enabled = false
+
+[feedback]
+enabled = false
+
+[tui]
+theme = "nord"
+
+[desktop]
+ambient-suggestions-enabled = false
+sansFontSize = 13
+codeFontSize = 12
+pagesFontSize = 13
+appearanceDarkCodeThemeId = "nord"
+
+[desktop.appearanceDarkChromeTheme]
+accent = "#88c0d0"
+accentSource = "custom"
+contrast = 60
+ink = "#d8dee9"
+opaqueWindows = false
+surface = "#2e3440"
+
+[desktop.appearanceDarkChromeTheme.fonts]
+code = "MartianMono Nerd Font Mono"
+ui = "MartianMono Nerd Font"
+
+[desktop.appearanceDarkChromeTheme.semanticColors]
+diffAdded = "#a3be8c"
+diffRemoved = "#bf616a"
+skill = "#ad7bf9"

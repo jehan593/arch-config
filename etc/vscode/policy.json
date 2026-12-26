@@ -1,6 +1,5 @@
 {
   "UpdateMode": "manual",
   "TelemetryLevel": "off",
-  "EnableFeedback": false,
-  "ExtensionsAutoUpdate": "off"
+  "EnableFeedback": false
 }

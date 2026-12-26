@@ -3,7 +3,7 @@
 # ==============================================================================
 DEPENDENCIES=(
     "wireproxy" "wgcf" "wireguard-tools"
-    "plocate" "curl"
+    "plocate" "curl" "python-tomlkit"
     "starship" "fzf" "zoxide"
     "mpv" "xclip" "neovim"
     "reflector" "pacman-contrib" "git" "qview"
