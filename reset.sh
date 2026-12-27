@@ -81,6 +81,7 @@ printfc "$BLUE" "\n>Removing Home Files\n"
 _home_file_action() {
     _restore_managed_link "$1" "$2" || printfc "$RED" "Failed to restore %s" "$2"
 }
+_remove_retired_links
 _each_home_file
 
 # ==============================================================================
@@ -99,23 +100,6 @@ _tool_file_action() {
     fi
 }
 _each_tool_file
-
-# ==============================================================================
-# 4. ETC FILES
-# ==============================================================================
-
-printfc "$BLUE" "\n>Removing Etc Files\n"
-
-_etc_file_action() {
-    local src="$1" dest="$2"
-    if [[ -f "$dest" ]]; then
-        sudo rm -f "$dest"
-        printfc "$GREEN" "Removed policy: %s" "$dest"
-    else
-        printfc "$YELLOW" "Policy not found, skipping: %s" "$dest"
-    fi
-}
-_each_etc_file
 
 # ==============================================================================
 # 4b. RESTORE CONFIG MERGES

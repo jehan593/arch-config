@@ -13,7 +13,7 @@ setup.sh / reset.sh   entry points, mirror each other section-by-section
 helpers/              flat — every shared helper AND every per-tool helper, side by side, no subfolders
 tools/                flat — every entry-point script, no subfolders
 home/                 mirrors $HOME exactly; every file here gets symlinked to the matching path under ~
-etc/                  mirrors /etc exactly; every file here gets copied (not symlinked) to the matching /etc path
+etc/                  optional application policies installed by twk 08–11
 data/                 static data files consumed by .bashrc functions (e.g. Firefox user.js overrides)
 ```
 
@@ -21,7 +21,7 @@ There is no per-tool subfolder convention (that was tried and abandoned) — `he
 
 ## Commands
 
-There is no build step, package.json, or test suite. Verification is:
+Run `bash tests/tweaks.sh` for isolated tweak tests. Verification is:
 
 - **Syntax check after any edit**: `bash -n <file>` on every script touched.
 - **Isolated reproduction**: for behavior that's hard to verify live (sudo paths, systemd units, fzf pickers), source the relevant helper in a throwaway `bash -c '...'` snippet and assert on output rather than trusting the read.
@@ -34,7 +34,6 @@ There is no build step, package.json, or test suite. Verification is:
 
 **`helpers/link-helpers.sh`** is the generic tree-walker both `setup.sh` and `reset.sh` are built on:
 - `_each_home_file` walks `home/` and calls a caller-defined `_home_file_action(src, target)` — setup symlinks, reset removes-and-restores-backup.
-- `_each_etc_file` walks `etc/` and calls `_etc_file_action(src, dest)` — setup copies+chowns root, reset deletes.
 - `_each_tool_file` walks `tools/*.sh` and calls `_tool_file_action(name, src)` — setup symlinks into `/usr/local/bin/<name>` (name = filename minus `.sh`), reset unlinks.
 
 Each script (`setup.sh`/`reset.sh`) defines its own version of these three callback functions right before invoking the walker — read both definitions together when changing install/uninstall behavior, since they're expected to mirror each other exactly (see "reset counterparts" convention below).

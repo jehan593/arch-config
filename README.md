@@ -1,8 +1,7 @@
 # arch-config
 
 Personal Arch Linux system configuration: a single `setup.sh` that takes a
-fresh install to a fully configured desktop (theme, packages, dotfiles,
-browser/editor policies) and a matching `reset.sh` that undoes it.
+fresh install to a fully configured desktop (theme, packages, dotfiles) and a matching `reset.sh` that undoes it.
 
 Built for Cinnamon on Arch (or an Arch-based distro with a compatible
 package manager and AUR access). Some steps (`gsettings` schemas, the theme
@@ -36,19 +35,15 @@ bash ~/arch-config/reset.sh
    for links still pointing to the managed source. Older timestamped backups
    are recognized, with the latest used when no fixed backup exists.
 3. Symlinks everything under `tools/` into `/usr/local/bin`.
-4. Copies everything under `etc/` into `/etc`, mirroring the same path
-   (e.g. `etc/brave/policies/managed/arch-config.json` →
-   `/etc/brave/policies/managed/arch-config.json`).
-5. Installs `yay` and enables the Chaotic-AUR repo if not already present.
-6. Installs the package list in `helpers/pkg-list.sh` plus theme packages.
-7. Adds a passwordless-sudo rule scoped to `updatedb` only.
-8. Enables `Color`/`ILoveCandy` in `pacman.conf`.
-   Setup disables an enabled pkgstats timer. Reset re-enables and starts it only if setup disabled it.
-9. Clones every repo in `helpers/repo-list.sh` into `$HOME` (currently the
+4. Installs `yay` and enables the Chaotic-AUR repo if not already present.
+5. Installs the package list in `helpers/pkg-list.sh` plus theme packages.
+6. Configures sudo password feedback and passwordless `updatedb`. Disables an enabled pkgstats timer and restores it on reset.
+   Enables `Color`/`ILoveCandy` in `pacman.conf`.
+7. Clones every repo in `helpers/repo-list.sh` into `$HOME` (currently the
    [wallpapers repo](https://github.com/jehan593/my-wallpapers) →
    `~/Pictures/my-wallpapers`, plus several browser-extension repos →
    `~/browser-extensions`).
-10. Installs the Nord GTK/icon/cursor theme and applies it via `gsettings`.
+8. Installs the Nord GTK/icon/cursor theme and applies it via `gsettings`.
     Qt 5 and Qt 6 use the upstream Nordic Kvantum theme. Setup verifies missing files from a pinned upstream revision and records original qt5ct, qt6ct and Kvantum settings once. Reset preserves later edits.
 
 `reset.sh` reverses each of these in turn (with confirmation prompts before
@@ -73,6 +68,23 @@ reset.sh      Uninstaller
 | `wgm {on,off,add,rm,status}` | WireGuard profile manager (including a built-in Cloudflare WARP profile via `wgcf`) |
 | `wpm {add,ls,rm,start,stop,restart}` | Manage `wireproxy` SOCKS5 tunnels as systemd services |
 | `timer <duration>` | Fullscreen countdown timer (e.g. `timer 25m`, `timer 1h30m`) |
+| `twk [ID ...]` | Preview and apply tweaks. Use `twk --list` for status and `twk -r ID` to revert. |
+
+### Optional system tweaks
+
+Setup and reset leave these settings alone. Revert them before uninstalling
+the tools if desired. Existing policies from older installations remain in
+place. Apply overwrites the entire target file and revert deletes it, including local edits. Restart the affected application after changing policies.
+
+| ID | Effect |
+|---|---|
+| 08 | Chrome policies, Nord and uBlock Origin Lite pinned by default with Complete filtering |
+| 09 | Brave privacy and feature policies and Nord |
+| 10 | Firefox policies, Nord and uBlock Origin. **Every startup clears custom trusted sites. Reverting cannot recover them.** |
+| 11 | VS Code manual updates, telemetry and feedback off. Extension updates remain configurable. |
+
+Status reflects local configuration. Partial means an older, modified or
+incomplete configuration. Cinnamon and LightDM are one-time actions.
 
 ### Optional OpenSnitch outbound rules
 
@@ -128,9 +140,7 @@ missing.
 - **Editor**: Neovim (`init.lua`)
 - **Media**: mpv (`mpv.conf`, `input.conf`, `scripts/hold-space-2x.lua`)
 - **Maintenance**: Topgrade (`topgrade.toml`)
-- **Browser policy**: Brave, Chrome, Firefox (telemetry/tracking disabled,
-  uBlock Origin and the Nord theme pinned), VS Code — installed system-wide via
-  `etc/`
+- **Application policies** are optional via `twk 08 09 10 11`.
 - **Firefox prefs**: [Betterfox](https://github.com/yokoffing/Betterfox)
   baseline, pruned/extended by `data/firefox/` and applied by `upf`
 - Setup disables VS Code experiments, release notes on update and extension recommendations.

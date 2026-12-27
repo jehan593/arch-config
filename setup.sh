@@ -111,6 +111,7 @@ printfc "$BLUE" "\n>Linking Home Files\n"
 _home_file_action() {
     _install_managed_link "$1" "$2" || printfc "$RED" "Failed to install %s" "$2"
 }
+_remove_retired_links
 _each_home_file
 
 # ==============================================================================
@@ -127,25 +128,6 @@ _tool_file_action() {
     printfc "$GREEN" "%s linked to /usr/local/bin/%s" "$name" "$name"
 }
 _each_tool_file
-
-# ==============================================================================
-# 5. ETC FILES
-# ==============================================================================
-
-printfc "$BLUE" "\n>Installing Etc Files\n"
-
-_etc_file_action() {
-    local src="$1" dest="$2"
-    if [[ -f "$dest" && ! -L "$dest" && "$(stat -c '%u:%g:%a' "$dest")" == 0:0:644 ]] && cmp -s "$src" "$dest"; then
-        return 0
-    fi
-    sudo mkdir -p "$(dirname "$dest")"
-    sudo cp "$src" "$dest"
-    sudo chmod 644 "$dest"
-    sudo chown root:root "$dest"
-    printfc "$GREEN" "Installed policy: %s" "$dest"
-}
-_each_etc_file
 
 # ==============================================================================
 # 6. AUR HELPER (yay)

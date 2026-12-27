@@ -2,17 +2,12 @@
 # LINK HELPERS — shared by setup.sh/reset.sh to walk mirrored file trees
 # ==============================================================================
 
-# Walks every file under etc/ (mirrors /etc exactly, any depth)
-# calling _etc_file_action(src, dest) for each — the caller (setup.sh/reset.sh)
-# defines that function to either install or remove the policy file.
-_each_etc_file() {
-    [[ -d "$DOTDIR/etc" ]] || return 0
-
-    local file rel
-    while IFS= read -r -d '' file; do
-        rel="${file#"$DOTDIR"/}"
-        _etc_file_action "$file" "/$rel"
-    done < <(find "$DOTDIR/etc" -type f -print0)
+_remove_retired_links() {
+    local name
+    for name in cleanup.md cleanup_commit.md design.md; do
+        _restore_managed_link "$DOTDIR/home/$name" "$HOME/$name" ||
+            printfc "$RED" "Failed to restore %s" "$HOME/$name"
+    done
 }
 
 # Walks every file under home/ (mirrors $HOME's structure exactly, any depth)

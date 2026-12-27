@@ -50,6 +50,15 @@
       "SponsoredSuggestions": false
     },
     "NoDefaultBookmarks": true,
+    "3rdparty": {
+      "Extensions": {
+        "uBlock0@raymondhill.net": {
+          "toOverwrite": {
+            "trustedSiteDirectives": ["chrome-extension-scheme", "moz-extension-scheme"]
+          }
+        }
+      }
+    },
     "ExtensionSettings": {
       "uBlock0@raymondhill.net": {
         "installation_mode": "normal_installed",

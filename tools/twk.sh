@@ -16,6 +16,8 @@ missing_deps=$(_test_dependencies fzf gsettings dconf python3 curl cinnamon-inst
 
 TWEAKS_DIR="${ARCH_CONFIG_PATH:-$(cd "$(dirname "$(realpath "$0")")/.." && pwd)}"
 
+source "$TWEAKS_DIR/helpers/tweak-status.sh"
+
 TWK_GRUB_THEME_SRC="$TWEAKS_DIR/data/grub/themes/nord"
 TWK_GRUB_CFG="${TWK_GRUB_CFG:-/boot/grub/grub.cfg}"
 
@@ -942,18 +944,22 @@ EOF
 _twk_registry() {
     cat <<'EOF'
 01|Cinnamon Setup|Restore Cinnamon panel/layout, applets, default apps and Nemo/Xed defaults
-02|GRUB Tweak|Install Nord GRUB theme, disable timeout, enable OS prober, add TTY boot entry
-03|LightDM Setup|Set Slick Greeter layout, Nord themes, background, and Num Lock
+02|LightDM Setup|Set Slick Greeter layout, Nord themes, background, and Num Lock
+03|GRUB Tweak|Install Nord GRUB theme, disable timeout, enable OS prober, add TTY boot entry
 04|FDM loopback|OpenSnitch outbound rules for Free Download Manager
 05|OVD loopback|OpenSnitch outbound rules for Open Video Downloader and bundled helpers
 06|Firefox loopback|OpenSnitch outbound rules for Firefox
 07|Mullvad Browser loopback|OpenSnitch outbound rules for Mullvad Browser
+08|Chrome policies|Restrict AI and reporting, install Nord and pin uBlock Origin Lite with Complete filtering
+09|Brave policies|Restrict AI, reporting, Rewards and bundled services, install Nord
+10|Firefox policies|Install Nord and uBlock Origin, reset trusted sites on every startup and limit telemetry
+11|VS Code policies|Manual app updates, telemetry and feedback off, extension updates unchanged
 EOF
 }
 
 _twk_has_revert() {
     case "$1" in
-        02|04|05|06|07) return 0 ;;
+        03|04|05|06|07|08|09|10|11) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -968,27 +974,43 @@ _twk_run() {
             fi
             _twk_apply_cinnamon_setup
             ;;
-        02)
+        03)
             if [[ "$mode" == "revert" ]]; then _twk_revert_grub; else _twk_apply_grub; fi
             ;;
-        03)
+        02)
             if [[ "$mode" == "revert" ]]; then printfc "$NORD_YELLOW" "No revert defined for: LightDM Setup"; else _twk_apply_lightdm; fi
             ;;
         04|05|06|07) _twk_opensnitch "$id" "$mode" ;;
+        08|09|10|11) sudo python3 "$TWEAKS_DIR/helpers/tweak-files.py" "$id" "$mode" ;;
         *) printfc "$NORD_RED" "Unknown tweak: %s" "$id"; return 1 ;;
     esac
 }
 
 _twk_preview() {
     local id="$1"
+    local desc
+    desc="$(_twk_registry | awk -F'|' -v id="$id" '$1 == id {print $3}')"
     case "$id" in
+        08|09|10|11)
+            if [[ $TWK_MODE == revert ]]; then
+                printfc "$NORD_SNOW_1" "  - Delete the entire policy file, including local edits. Installed extensions may remain."
+            else
+                printfc "$NORD_SNOW_1" "  - Overwrite the system policy file: %s" "$desc"
+            fi
+            [[ $id != 10 ]] || printfc "$NORD_YELLOW" "  - Previously cleared trusted-site exceptions cannot be recovered."
+            printfc "$NORD_SNOW_1" "  - Restart the application."
+            ;;
         04|05|06|07)
-            printfc "$NORD_SNOW_1" "  - Install headless OpenSnitch for selected apps only. Unmatched connections pass through to UFW."
-            printfc "$NORD_SNOW_1" "  - Last revert stops the managed service. UFW stays unchanged. Restart the app after changes."
+            if [[ $TWK_MODE == revert ]]; then
+                printfc "$NORD_SNOW_1" "  - Remove this app's rules. Last removal stops the managed service."
+            else
+                printfc "$NORD_SNOW_1" "  - Install headless OpenSnitch and restrict this app to outbound loopback."
+            fi
+            printfc "$NORD_SNOW_1" "  - UFW stays unchanged. Restart the app after changes."
             ;;
         01) _twk_preview_cinnamon_setup ;;
-        02) _twk_preview_grub ;;
-        03)
+        03) _twk_preview_grub ;;
+        02)
             printfc "$NORD_BLUE" "\nPreview: LightDM Setup\n"
             printfc "$NORD_SNOW_1" "  - Install numlockx and enable Num Lock in Slick Greeter"
             printfc "$NORD_SNOW_1" "  - Set centered layout, current background/color, Nordic GTK, Papirus-Dark icons, and Simp1e-Nord-Light cursor"
@@ -1035,7 +1057,7 @@ fi
 if [[ "${1:-}" == "--list" ]]; then
     for line in "${_TWK_LINES[@]}"; do
         IFS='|' read -r id name desc <<< "$line"
-        printf '%s  %-28s %s\n' "$id" "$name" "$desc"
+        printf '%s  %-12s %-28s %s\n' "$id" "$(_twk_status "$id")" "$name" "$desc"
     done
     exit 0
 fi
@@ -1043,7 +1065,7 @@ fi
 chosen_ids=()
 if [[ $# -gt 0 ]]; then
     for arg in "$@"; do
-        if printf '%s\n' "${_TWK_LINES[@]}" | grep -q "^${arg}|"; then
+        if [[ $arg =~ ^[0-9]{2}$ ]] && printf '%s\n' "${_TWK_LINES[@]}" | grep -q "^${arg}|"; then
             chosen_ids+=("$arg")
         else
             printfc "$NORD_RED" "Unknown tweak id: %s" "$arg"
@@ -1054,7 +1076,7 @@ else
     items=()
     for line in "${_TWK_LINES[@]}"; do
         IFS='|' read -r id name desc <<< "$line"
-        items+=("$(printf '%s  %-28s %s' "$id" "$name" "$desc")")
+        items+=("$(printf '%s  %-12s %-28s %s' "$id" "$(_twk_status "$id")" "$name" "$desc")")
     done
 
     fzf_header="Tweaks (Tab: multi-select, Enter: apply)"
