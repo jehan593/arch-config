@@ -562,6 +562,7 @@ _twk_apply_cinnamon_setup() {
     _twk_install_pkg velocitty || failed=1
     _twk_install_pkg gnome-calculator || failed=1
     _twk_install_pkg gnome-sound-recorder || failed=1
+    _twk_install_pkg snapshot || failed=1
     _twk_install_pkg xorg-xkill || failed=1
     _twk_install_pkg python-xlib || failed=1
     _twk_install_pkg switcheroo-control || failed=1
@@ -780,7 +781,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Start the screensaver after 5 minutes idle, lock immediately when it starts and on suspend"
     printfc "$NORD_SNOW_1" "  - Show battery percentage and a 24-hour clock with seconds (HH:MM:SS), without the date"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
-    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, gnome-sound-recorder, python-xlib, switcheroo-control, and AUR envycontrol if missing"
+    printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, gnome-sound-recorder, snapshot, python-xlib, switcheroo-control, and AUR envycontrol if missing"
     printfc "$NORD_SNOW_1" "  - Set default terminal to velocitty; remove gnome-terminal if installed"
     printfc "$NORD_SNOW_1" "  - Disable recent-file tracking and system-wide NetworkManager connectivity checks"
     printfc "$NORD_SNOW_1" "  - Nemo: compact view, show hidden files and add Copy Absolute Path for files and folders"
