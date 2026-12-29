@@ -49,6 +49,17 @@ bash ~/arch-config/reset.sh
 `reset.sh` reverses each of these in turn (with confirmation prompts before
 anything destructive) and leaves the repository checkout itself untouched.
 
+### Wi-Fi MAC randomization
+
+When `nmcli` is installed, setup sets
+`wifi.cloned-mac-address=stable-ssid` for connections that inherit defaults.
+Reset removes the drop-in. Neither operation disconnects Wi-Fi or edits saved
+profiles. Changes take effect on the next connection.
+
+To clear an existing profile override while keeping its password, run
+`nmcli connection modify "PROFILE NAME" wifi.cloned-mac-address ""`
+and reconnect. Use `nmcli connection show` to find the profile name.
+
 ## Layout
 
 ```

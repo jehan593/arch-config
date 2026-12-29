@@ -94,6 +94,16 @@ else
 fi
 
 # ==============================================================================
+# 1c. NETWORKMANAGER WI-FI DEFAULT
+# ==============================================================================
+
+if command -v nmcli &>/dev/null; then
+    printf '%s\n' '[connection]' 'wifi.cloned-mac-address=stable-ssid' |
+        sudo tee /etc/NetworkManager/conf.d/90-arch-config-wifi.conf >/dev/null &&
+        sudo nmcli general reload conf
+fi
+
+# ==============================================================================
 # 2. USER CONFIG DIRECTORY
 # ==============================================================================
 

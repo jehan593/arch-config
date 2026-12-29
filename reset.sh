@@ -73,6 +73,15 @@ else
 fi
 
 # ==============================================================================
+# 1c. NETWORKMANAGER WI-FI DEFAULT
+# ==============================================================================
+
+if [[ -f /etc/NetworkManager/conf.d/90-arch-config-wifi.conf ]]; then
+    sudo rm -f /etc/NetworkManager/conf.d/90-arch-config-wifi.conf &&
+        command -v nmcli &>/dev/null && sudo nmcli general reload conf
+fi
+
+# ==============================================================================
 # 2. HOME FILES
 # ==============================================================================
 
