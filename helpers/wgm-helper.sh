@@ -49,10 +49,17 @@ _wgm_remove_instance() {
     name=${name%.conf}
     [[ $name =~ ^[a-zA-Z0-9_=+.-]{1,15}$ ]] || return 0
     (( EUID == 0 )) || elevated=(sudo)
-    "${elevated[@]}" test -e "$WG_DIR/$name.conf" || return 0
-    if ! "${elevated[@]}" cmp -s "$profile" "$WG_DIR/$name.conf"; then
+    if ! "${elevated[@]}" test -e "$WG_DIR/$name.conf"; then
+        "${elevated[@]}" test ! -e "$WG_DIR/$name.conf"
+        return
+    fi
+    local rc=0
+    "${elevated[@]}" cmp -s "$profile" "$WG_DIR/$name.conf" || rc=$?
+    if (( rc == 1 )); then
         echo "Keeping unrelated or modified $WG_DIR/$name.conf" >&2
         return 0
+    elif (( rc )); then
+        return 1
     fi
     "${elevated[@]}" systemctl disable --now "wg-quick@$name.service" &&
         "${elevated[@]}" rm -f -- "$WG_DIR/$name.conf"

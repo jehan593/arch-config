@@ -6,7 +6,7 @@ _remove_retired_links() {
     local name
     for name in cleanup.md cleanup_commit.md design.md; do
         _restore_managed_link "$DOTDIR/home/$name" "$HOME/$name" ||
-            printfc "$RED" "Failed to restore %s" "$HOME/$name"
+            _record_failure "Failed to restore %s" "$HOME/$name"
     done
 }
 

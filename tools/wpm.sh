@@ -5,6 +5,7 @@
 source "$ARCH_CONFIG_PATH/helpers/colors-nord.sh"
 source "$ARCH_CONFIG_PATH/helpers/printer.sh"
 source "$ARCH_CONFIG_PATH/helpers/dep-checker.sh"
+source "$ARCH_CONFIG_PATH/helpers/tunnel-backup.sh"
 source "$ARCH_CONFIG_PATH/helpers/wpm-helper.sh"
 
 missing_deps=$(_test_dependencies wireproxy ss fzf) || {
@@ -42,6 +43,10 @@ wpm_add() {
     fi
 
     local NAME="$1"
+    [[ $NAME =~ ^[[:alnum:]_][[:alnum:]_.-]*$ ]] || {
+        printfc "$NORD_RED" "Invalid tunnel name"
+        return 1
+    }
     CONFIG_PATH=$(realpath "$2" 2>/dev/null)
     if [[ -z "$CONFIG_PATH" ]]; then
         printfc "$NORD_RED" "File not found: %s" "$2"
@@ -119,18 +124,21 @@ UNIT
         printfc "$NORD_GREEN" "Reloaded daemon"
     else
         printfc "$NORD_RED" "Failed to reload daemon"
+        return 1
     fi
 
     if systemctl enable "$SERVICE_NAME"; then
         printfc "$NORD_GREEN" "Enabled service"
     else
         printfc "$NORD_RED" "Failed to enable service"
+        return 1
     fi
 
     if systemctl restart "$SERVICE_NAME"; then
         printfc "$NORD_GREEN" "Started service"
     else
         printfc "$NORD_RED" "Failed to start service"
+        return 1
     fi
 }
 
@@ -204,33 +212,17 @@ wpm_rm() {
     done
 
     echo ""
-    mkdir -p "$BACKUP_ROOT"
-    chown -R "$REAL_USER:$REAL_USER" "$BACKUP_ROOT"
-
+    local failed=0 backup
     for service in "${to_remove[@]}"; do
-        local NAME=$(basename "$service" .service)
-        local CONF_FILE="$CONF_DIR/${NAME%-wpm}.conf"
-
-        if [[ -f "$CONF_FILE" ]]; then
-            local backup_file="$BACKUP_ROOT/${NAME%-wpm}.conf"
-            if cp "$CONF_FILE" "$backup_file"; then
-                printfc "$NORD_GREEN" "Backup: %s" "$backup_file"
-            else
-                printfc "$NORD_RED" "Failed to back up %s — skipping removal" "$NAME"
-                continue
-            fi
+        if backup=$(_wpm_remove_tunnel "$service" "$REAL_USER"); then
+            [[ -z $backup ]] || printfc "$NORD_GREEN" "Backup: %s" "$backup"
+            printfc "$NORD_GREEN" "Removed %s" "${service##*/}"
+        else
+            printfc "$NORD_RED" "Could not remove %s. Check backups and service state." "$service"
+            failed=1
         fi
-
-        if ! systemctl stop "$NAME"; then
-            printfc "$NORD_RED" "Failed to stop %s — skipping removal" "$NAME"
-            continue
-        fi
-        systemctl disable "$NAME" &>/dev/null
-        rm -f "$service" "$CONF_FILE"
-        systemctl daemon-reload
-        printfc "$NORD_GREEN" "Removed %s" "$NAME"
-        echo ""
     done
+    return "$failed"
 }
 
 _wpm_bulk_action() {

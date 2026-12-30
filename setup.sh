@@ -8,6 +8,7 @@ DOTDIR="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 
 source "$DOTDIR/helpers/colors-standard.sh"
 source "$DOTDIR/helpers/printer.sh"
+source "$DOTDIR/helpers/run-status.sh"
 source "$DOTDIR/helpers/pkg-list.sh"
 source "$DOTDIR/helpers/theme-settings.sh"
 source "$DOTDIR/helpers/repo-list.sh"
@@ -30,20 +31,20 @@ printfc "$CYAN" "└────────────────────
 printfc "$BLUE" "\n>Pre-flight Checks\n"
 
 if [[ "$EUID" -eq 0 ]]; then
-    printfc "$RED" "Do not run this script as root."
+    _record_failure "Do not run this script as root."
     exit 1
 fi
 
 if [[ ! -d "$DOTDIR/tools" ]]; then
-    printfc "$RED" "Unexpected repo layout: %s/tools not found" "$DOTDIR"
-    printfc "$RED" "Make sure setup.sh is run from within a full arch-config checkout"
+    _record_failure "Unexpected repo layout: %s/tools not found" "$DOTDIR"
+    _record_failure "Make sure setup.sh is run from within a full arch-config checkout"
     echo ""
     exit 1
 fi
 printfc "$GREEN" "arch-config found at %s" "$DOTDIR"
 
 printfc "$BLUE" "\n>Sudo Authentication\n"
-sudo -v || { printfc "$RED" "Sudo authentication failed."; exit 1; }
+sudo -v || { _record_failure "Sudo authentication failed."; exit 1; }
 printfc "$GREEN" "Sudo authenticated."
 
 # ==============================================================================
@@ -53,11 +54,12 @@ printfc "$GREEN" "Sudo authenticated."
 printfc "$BLUE" "\n>Environment Variable\n"
 
 if printf '%s\n' "export ARCH_CONFIG_PATH=\"$DOTDIR\"" \
+    "export GH_TELEMETRY=false" "export GH_NO_UPDATE_NOTIFIER=1" "export AGY_CLI_DISABLE_AUTO_UPDATE=true" \
     "export POWERSHELL_TELEMETRY_OPTOUT=1" "export DOTNET_CLI_TELEMETRY_OPTOUT=1" \
     'if [ -z "$QT_QPA_PLATFORMTHEME" ] && [ -f /usr/lib/qt6/plugins/platformthemes/libqt6ct.so ]; then export QT_QPA_PLATFORMTHEME=qt6ct; fi' | sudo tee /etc/profile.d/arch-config.sh > /dev/null && sudo chmod 644 /etc/profile.d/arch-config.sh; then
     printfc "$GREEN" "ARCH_CONFIG_PATH set to %s" "$DOTDIR"
 else
-    printfc "$RED" "Failed to write /etc/profile.d/arch-config.sh"
+    _record_failure "Failed to write /etc/profile.d/arch-config.sh"
 fi
 
 # ==============================================================================
@@ -72,7 +74,7 @@ if ! systemctl is-active --quiet systemd-resolved; then
     if sudo systemctl enable --now systemd-resolved; then
         printfc "$GREEN" "systemd-resolved enabled."
     else
-        printfc "$RED" "Failed to enable systemd-resolved."
+        _record_failure "Failed to enable systemd-resolved."
     fi
 else
     printfc "$GREEN" "systemd-resolved already running."
@@ -85,11 +87,12 @@ if ! systemctl is-active --quiet systemd-resolved; then
 elif grep -qs '^nameserver 127\.0\.0\.53$' "$RESOLV_CONF"; then
     printfc "$GREEN" "/etc/resolv.conf already points at systemd-resolved."
 else
-    [[ -f "$RESOLV_CONF.arch-config.bak" ]] || sudo cp -p "$RESOLV_CONF" "$RESOLV_CONF.arch-config.bak"
-    if sudo ln -sf ../run/systemd/resolve/stub-resolv.conf "$RESOLV_CONF"; then
+    if [[ ! -f "$RESOLV_CONF.arch-config.bak" ]] && ! sudo cp -p "$RESOLV_CONF" "$RESOLV_CONF.arch-config.bak"; then
+        _record_failure "Failed to back up /etc/resolv.conf"
+    elif sudo ln -sf ../run/systemd/resolve/stub-resolv.conf "$RESOLV_CONF"; then
         printfc "$GREEN" "/etc/resolv.conf linked to systemd-resolved (backup: %s.arch-config.bak)" "$RESOLV_CONF"
     else
-        printfc "$RED" "Failed to link /etc/resolv.conf to systemd-resolved."
+        _record_failure "Failed to link /etc/resolv.conf to systemd-resolved."
     fi
 fi
 
@@ -100,7 +103,7 @@ fi
 if command -v nmcli &>/dev/null; then
     printf '%s\n' '[connection]' 'wifi.cloned-mac-address=stable-ssid' |
         sudo tee /etc/NetworkManager/conf.d/90-arch-config-wifi.conf >/dev/null &&
-        sudo nmcli general reload conf
+        sudo nmcli general reload conf || _record_failure "Could not set Wi-Fi MAC defaults"
 fi
 
 # ==============================================================================
@@ -109,8 +112,7 @@ fi
 
 printfc "$BLUE" "\n>User Config Directory\n"
 
-mkdir -p "$HOME/.config/arch-config-files"
-printfc "$GREEN" "Created ~/.config/arch-config-files (owned by %s)" "$USER"
+mkdir -p "$HOME/.config/arch-config-files" || _record_failure "Failed to create config directory"
 
 # ==============================================================================
 # 3. HOME FILES
@@ -119,7 +121,7 @@ printfc "$GREEN" "Created ~/.config/arch-config-files (owned by %s)" "$USER"
 printfc "$BLUE" "\n>Linking Home Files\n"
 
 _home_file_action() {
-    _install_managed_link "$1" "$2" || printfc "$RED" "Failed to install %s" "$2"
+    _install_managed_link "$1" "$2" || _record_failure "Failed to install %s" "$2"
 }
 _remove_retired_links
 _each_home_file
@@ -132,9 +134,9 @@ printfc "$BLUE" "\n>Linking Tools\n"
 
 _tool_file_action() {
     local name="$1" src="$2"
-    [[ -x "$src" ]] || chmod +x "$src"
+    [[ -x "$src" ]] || chmod +x "$src" || { _record_failure "Cannot make %s executable" "$src"; return 1; }
     [[ -L "/usr/local/bin/$name" && "/usr/local/bin/$name" -ef "$src" ]] && return 0
-    sudo ln -sf "$src" "/usr/local/bin/$name"
+    sudo ln -sT "$src" "/usr/local/bin/$name" || { _record_failure "Could not link %s" "$name"; return 1; }
     printfc "$GREEN" "%s linked to /usr/local/bin/%s" "$name" "$name"
 }
 _each_tool_file
@@ -147,15 +149,15 @@ printfc "$BLUE" "\n>AUR Helper (yay)\n"
 
 if ! command -v yay &>/dev/null; then
     printfc "$YELLOW" "Installing yay..."
-    sudo pacman -S --needed --noconfirm base-devel git
-    rm -rf /tmp/yay-install
-    git clone --depth 1 https://aur.archlinux.org/yay.git /tmp/yay-install
-    (cd /tmp/yay-install && makepkg -si --noconfirm)
-    rm -rf /tmp/yay-install
-    if command -v yay &>/dev/null; then
+    if sudo pacman -S --needed --noconfirm base-devel git && (
+        tmp=$(mktemp -d) || exit 1
+        trap 'rm -rf -- "$tmp"' EXIT
+        git clone --depth 1 https://aur.archlinux.org/yay.git "$tmp" &&
+            cd "$tmp" && makepkg -si --noconfirm
+    ) && command -v yay &>/dev/null; then
         printfc "$GREEN" "yay installed."
     else
-        printfc "$RED" "yay installation failed."
+        _record_failure "yay installation failed."
     fi
 else
     printfc "$GREEN" "yay already installed."
@@ -173,23 +175,27 @@ if grep -q "\[chaotic-aur\]" /etc/pacman.conf && [[ -f "$CHAOTIC_MIRRORLIST" ]];
     printfc "$GREEN" "Chaotic-AUR already configured."
 else
     printfc "$YELLOW" "Configuring Chaotic-AUR keyring and mirrorlist..."
-    if grep -q "\[chaotic-aur\]" /etc/pacman.conf; then
-        printfc "$YELLOW" "Removing stale [chaotic-aur] section (mirrorlist missing)..."
-        sudo sed -i '/\[chaotic-aur\]/,/Include.*chaotic-mirrorlist/d' /etc/pacman.conf
-    fi
-    sudo pacman-key --recv-key 3056513887B78AEB --keyserver keyserver.ubuntu.com
-    sudo pacman-key --lsign-key 3056513887B78AEB
-    chaotic_installed=false
-    for mirror in cdn-mirror.chaotic.cx geo-mirror.chaotic.cx; do
-        if sudo pacman -U --noconfirm "https://$mirror/chaotic-aur/chaotic-keyring.pkg.tar.zst" "https://$mirror/chaotic-aur/chaotic-mirrorlist.pkg.tar.zst"; then
-            chaotic_installed=true
-            break
+    _configure_chaotic() {
+        if grep -q "\[chaotic-aur\]" /etc/pacman.conf; then
+            sudo sed -i '/\[chaotic-aur\]/,/Include.*chaotic-mirrorlist/d' /etc/pacman.conf || return 1
         fi
-    done
-    if [[ "$chaotic_installed" == true && -f "$CHAOTIC_MIRRORLIST" ]] && echo -e "\n[chaotic-aur]\nInclude = $CHAOTIC_MIRRORLIST" | sudo tee -a /etc/pacman.conf > /dev/null && sudo pacman -Sy; then
+        sudo pacman-key --recv-key 3056513887B78AEB --keyserver keyserver.ubuntu.com || return 1
+        sudo pacman-key --lsign-key 3056513887B78AEB || return 1
+        local mirror
+        for mirror in cdn-mirror.chaotic.cx geo-mirror.chaotic.cx; do
+            if sudo pacman -U --noconfirm "https://$mirror/chaotic-aur/chaotic-keyring.pkg.tar.zst" "https://$mirror/chaotic-aur/chaotic-mirrorlist.pkg.tar.zst"; then
+                [[ -f "$CHAOTIC_MIRRORLIST" ]] || return 1
+                printf '\n[chaotic-aur]\nInclude = %s\n' "$CHAOTIC_MIRRORLIST" | sudo tee -a /etc/pacman.conf >/dev/null &&
+                    sudo pacman -Sy
+                return
+            fi
+        done
+        return 1
+    }
+    if _configure_chaotic; then
         printfc "$GREEN" "Chaotic-AUR added."
     else
-        printfc "$RED" "Failed to configure Chaotic-AUR."
+        _record_failure "Failed to configure Chaotic-AUR."
     fi
 fi
 
@@ -199,31 +205,31 @@ fi
 
 printfc "$BLUE" "\n>Installing Dependencies\n"
 
-printfc "$YELLOW" "Updating package database..."
+printfc "$YELLOW" "Installing missing packages..."
 yay -S --needed --noconfirm "${DEPENDENCIES[@]}" \
     && printfc "$GREEN" "Dependencies installed." \
-    || printfc "$RED" "Some dependencies failed to install."
+    || _record_failure "Some dependencies failed to install."
 
 printfc "$YELLOW" "Initializing plocate database..."
-sudo updatedb
+sudo updatedb || _record_failure "Failed to initialize plocate"
 
 printfc "$YELLOW" "Updating tldr pages..."
 tldr --update \
     && printfc "$GREEN" "tldr pages updated." \
-    || printfc "$RED" "Failed to update tldr pages."
+    || _record_failure "Failed to update tldr pages."
 
 # ==============================================================================
 # 8b. CONFIG MERGES
 # ==============================================================================
 
-# Runs after dependencies so jq (from DEPENDENCIES) exists to merge JSON.
+# Run after installing python-tomlkit.
 printfc "$BLUE" "\n>Merging App Config Keys\n"
 
 while IFS='|' read -r name path status; do
     case "$status" in
         changed)   printfc "$GREEN" "Updated %s: %s" "$name" "${path/#$HOME/\~}" ;;
         unchanged) printfc "$GREEN" "Already set: %s" "$name" ;;
-        *)         printfc "$RED" "%s (%s): %s" "$name" "${path/#$HOME/\~}" "$status" ;;
+        *)         _record_failure "%s (%s): %s" "$name" "${path/#$HOME/\~}" "$status" ;;
     esac
 done < <(_set_config_merges)
 
@@ -236,9 +242,10 @@ printfc "$BLUE" "\n>T3 Code Nord Theme\n"
 _t3_theme_set_paths "$DOTDIR" "$HOME"
 IFS='|' read -r name path status < <(_set_t3_theme)
 case "$status" in
+    skipped)   printfc "$YELLOW" "T3 CLI unavailable, skipping theme." ;;
     changed)   printfc "$GREEN" "Set %s: %s" "$name" "${path/#$HOME/\~}" ;;
     unchanged) printfc "$GREEN" "Already set: %s" "$name" ;;
-    *)         printfc "$RED" "%s: %s" "$name" "$status" ;;
+    *)         _record_failure "%s: %s" "$name" "$status" ;;
 esac
 
 # ==============================================================================
@@ -247,47 +254,22 @@ esac
 
 printfc "$BLUE" "\n>Passwordless updatedb\n"
 
-SUDOERS_FILE="/etc/sudoers.d/updatedb-nopasswd"
-# /etc/sudoers.d is 0750 root:root, so an unprivileged -f test always fails.
-if sudo test -f "$SUDOERS_FILE"; then
-    printfc "$GREEN" "Sudoers rule already exists."
-else
-    SUDOERS_TMP="${SUDOERS_FILE}.tmp"
-    echo "$USER ALL=(ALL) NOPASSWD: /usr/bin/updatedb" | sudo tee "$SUDOERS_TMP" > /dev/null
-    if visudo_out=$(sudo visudo -c -f "$SUDOERS_TMP" 2>&1); then
-        sudo mv "$SUDOERS_TMP" "$SUDOERS_FILE"
-        sudo chmod 440 "$SUDOERS_FILE"
-        printfc "$GREEN" "Sudoers rule added for updatedb."
+_install_sudoers() {
+    local file=$1 rule=$2 tmp="$1.tmp"
+    sudo test -f "$file" && return 0
+    if printf '%s\n' "$rule" | sudo tee "$tmp" >/dev/null &&
+        sudo chmod 440 "$tmp" && sudo visudo -c -f "$tmp" && sudo mv -T "$tmp" "$file"; then
+        printfc "$GREEN" "Installed %s" "$file"
     else
-        sudo rm -f "$SUDOERS_TMP"
-        printfc "$RED" "Sudoers validation failed — skipping passwordless updatedb."
-        [[ -n "$visudo_out" ]] && printfc "$RED" "%s" "$visudo_out"
+        sudo rm -f "$tmp"
+        _record_failure "Could not validate or install %s" "$file"
+        return 1
     fi
-fi
-
-# ==============================================================================
-# 10. SUDOERS pwfeedback
-# ==============================================================================
+}
+_install_sudoers /etc/sudoers.d/updatedb-nopasswd "$USER ALL=(ALL) NOPASSWD: /usr/bin/updatedb"
 
 printfc "$BLUE" "\n>Sudoers pwfeedback\n"
-
-SUDOERS_PWFEEDBACK="/etc/sudoers.d/pwfeedback"
-# /etc/sudoers.d is 0750 root:root, so an unprivileged -f test always fails.
-if sudo test -f "$SUDOERS_PWFEEDBACK"; then
-    printfc "$GREEN" "Sudoers pwfeedback already exists."
-else
-    SUDOERS_PWFEEDBACK_TMP="${SUDOERS_PWFEEDBACK}.tmp"
-    echo 'Defaults pwfeedback' | sudo tee "$SUDOERS_PWFEEDBACK_TMP" > /dev/null
-    if visudo_out=$(sudo visudo -c -f "$SUDOERS_PWFEEDBACK_TMP" 2>&1); then
-        sudo mv "$SUDOERS_PWFEEDBACK_TMP" "$SUDOERS_PWFEEDBACK"
-        sudo chmod 440 "$SUDOERS_PWFEEDBACK"
-        printfc "$GREEN" "Sudoers pwfeedback enabled."
-    else
-        sudo rm -f "$SUDOERS_PWFEEDBACK_TMP"
-        printfc "$RED" "Sudoers validation failed — skipping pwfeedback."
-        [[ -n "$visudo_out" ]] && printfc "$RED" "%s" "$visudo_out"
-    fi
-fi
+_install_sudoers /etc/sudoers.d/pwfeedback 'Defaults pwfeedback'
 
 # ==============================================================================
 # 11. PACMAN CONFIGURATION
@@ -296,9 +278,12 @@ fi
 printfc "$BLUE" "\n>Pacman Configuration\n"
 
 if ! grep -q "ILoveCandy" /etc/pacman.conf; then
-    sudo sed -i 's/^#Color/Color/' /etc/pacman.conf
-    sudo sed -i '/^Color/a ILoveCandy' /etc/pacman.conf
-    printfc "$GREEN" "Color + ILoveCandy added to pacman.conf"
+    if sudo sed -i -e 's/^#Color/Color/' -e '/^Color/a ILoveCandy' /etc/pacman.conf &&
+        grep -q '^ILoveCandy' /etc/pacman.conf; then
+        printfc "$GREEN" "Color + ILoveCandy added to pacman.conf"
+    else
+        _record_failure "Failed to configure pacman"
+    fi
 else
     printfc "$GREEN" "ILoveCandy already set."
 fi
@@ -306,7 +291,7 @@ fi
 # Record only timers we disable.
 if [[ $(systemctl is-enabled pkgstats.timer 2>/dev/null) == enabled ]]; then
     sudo systemctl disable --now pkgstats.timer && touch "$HOME/.config/arch-config-files/pkgstats.timer" \
-        || printfc "$RED" "Failed to disable weekly pkgstats reporting."
+        || _record_failure "Failed to disable weekly pkgstats reporting."
 fi
 
 # ==============================================================================
@@ -331,7 +316,7 @@ for entry in "${CLONE_REPOS[@]}"; do
         if git clone --depth 1 "$repo_url" "$repo_path"; then
             printfc "$GREEN" "Cloned %s to %s" "$repo_name" "${repo_path/#$HOME/\~}"
         else
-            printfc "$RED" "Failed to clone %s." "$repo_url"
+            _record_failure "Failed to clone %s." "$repo_url"
         fi
     fi
 done
@@ -344,7 +329,7 @@ printfc "$BLUE" "\n>Installing Themes\n"
 
 yay -S --noconfirm --needed "${THEME_PACKAGES[@]}" \
     && printfc "$GREEN" "Theme packages installed." \
-    || printfc "$RED" "Failed to install some theme packages."
+    || _record_failure "Failed to install some theme packages."
 
 _apply_papirus_nord() (
     local size places tmp
@@ -367,7 +352,7 @@ _apply_papirus_nord() (
     fi
     papirus-folders -C frostblue4 --theme Papirus-Dark
 )
-_apply_papirus_nord || printfc "$RED" "Failed to apply Papirus Nord folder colors."
+_apply_papirus_nord || _record_failure "Failed to apply Papirus Nord folder colors."
 
 # ==============================================================================
 # 14. APPLY THEME & FONT SETTINGS
@@ -380,9 +365,9 @@ for entry in "${THEME_SETTINGS[@]}"; do
     if [[ "$(gsettings get "$schema" "$key" 2>/dev/null)" == "'$value'" ]]; then
         continue
     fi
-    gsettings set "$schema" "$key" "$value" \
+    gsettings set "$schema" "$key" "$value" && [[ $(gsettings get "$schema" "$key") == "'$value'" ]] \
         && printfc "$GREEN" "%s %s -> %s" "$schema" "$key" "$value" \
-        || printfc "$RED" "Failed to set %s %s" "$schema" "$key"
+        || _record_failure "Failed to set %s %s" "$schema" "$key"
 done
 
 # Cinnamon uses the XApp settings portal for appearance preferences. Select it
@@ -400,13 +385,13 @@ then
     portal_changed=true
     printfc "$GREEN" "Configured Cinnamon to use XApp then GTK desktop portals."
 else
-    printfc "$RED" "Failed to configure the Cinnamon desktop portal backend."
+    _record_failure "Failed to configure the Cinnamon desktop portal backend."
 fi
 
 if pacman -Q qt5ct qt6ct kvantum kvantum-qt5 >/dev/null 2>&1 && python3 "$DOTDIR/helpers/qt-theme.py" apply; then
     printfc "$GREEN" "Applied Nordic to Qt 5 and Qt 6 via Kvantum."
 else
-    printfc "$YELLOW" "Could not apply Nordic to Qt."
+    _record_failure "Could not apply Nordic to Qt."
 fi
 
 # Libadwaita/GTK4 apps ignore the system GTK theme by default; symlink the
@@ -415,12 +400,11 @@ GTK_THEME="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null | t
 THEME_GTK4_DIR="/usr/share/themes/${GTK_THEME}/gtk-4.0"
 GTK4_CONFIG_DIR="$HOME/.config/gtk-4.0"
 if [[ -n "$GTK_THEME" && -d "$THEME_GTK4_DIR" ]]; then
-    mkdir -p "$GTK4_CONFIG_DIR"
     for gtk4_item in gtk.css gtk-dark.css assets; do
         src="$THEME_GTK4_DIR/$gtk4_item"
         dest="$GTK4_CONFIG_DIR/$gtk4_item"
         [[ -e "$src" || -L "$src" ]] || continue
-        _install_managed_link "$src" "$dest" || printfc "$RED" "Failed to install GTK4 link: %s" "$dest"
+        _install_managed_link "$src" "$dest" || _record_failure "Failed to install GTK4 link: %s" "$dest"
     done
 else
     printfc "$YELLOW" "GTK4 theme directory not found for %s, skipping libadwaita theme links." "${GTK_THEME:-<unset>}"
@@ -438,5 +422,6 @@ fi
 # DONE
 # ==============================================================================
 
+_finish_run Setup || exit 1
 printfc "$GREEN" "Setup complete."
 printfc "$YELLOW" "Restart your shell: source ~/.bashrc"

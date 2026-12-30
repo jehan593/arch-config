@@ -1,7 +1,7 @@
 # arch-config
 
 Personal Arch Linux system configuration: a single `setup.sh` that takes a
-fresh install to a fully configured desktop (theme, packages, dotfiles) and a matching `reset.sh` that undoes it.
+fresh install to a fully configured desktop (theme, packages, dotfiles) and a matching `reset.sh` for selective cleanup.
 
 Built for Cinnamon on Arch (or an Arch-based distro with a compatible
 package manager and AUR access). Some steps (`gsettings` schemas, the theme
@@ -18,7 +18,7 @@ bash ~/arch-config/setup.sh
 ```
 
 `setup.sh` must be run as a regular user (it escalates with `sudo` itself)
-from inside the checkout. To undo everything it did:
+from inside the checkout. To reset the managed settings and links:
 
 ```bash
 bash ~/arch-config/reset.sh
@@ -27,7 +27,10 @@ bash ~/arch-config/reset.sh
 ## What `setup.sh` does
 
 1. Sets `ARCH_CONFIG_PATH` system-wide (`/etc/profile.d/arch-config.sh`).
-   The same profile script opts PowerShell and the .NET CLI out of telemetry.
+   The same profile script opts PowerShell, .NET and GitHub CLI out of telemetry.
+   It disables GitHub CLI update notices and Antigravity CLI self-updates.
+   Update those tools through your package manager. Sign out and back in to
+   refresh the environment after setup or reset.
 2. Symlinks everything under `home/` into `$HOME`, backing up any existing
    file it would overwrite once (`<file>.arch-config.bak`). GTK4 theme links
    follow the same rule. If a local replacement and a backup both exist,
@@ -46,8 +49,20 @@ bash ~/arch-config/reset.sh
 8. Installs the Nord GTK/icon/cursor theme and applies it via `gsettings`.
     Qt 5 and Qt 6 use the upstream Nordic Kvantum theme. Setup verifies missing files from a pinned upstream revision and records original qt5ct, qt6ct and Kvantum settings once. Reset preserves later edits.
 
-`reset.sh` reverses each of these in turn (with confirmation prompts before
-anything destructive) and leaves the repository checkout itself untouched.
+Setup and reset continue independent steps after failures, summarize errors and
+exit with status 1 if anything failed. You can rerun setup after fixing the errors.
+
+Reset leaves the arch-config checkout intact. Before offering to remove a clone,
+it checks the origin, uncommitted and ignored files, stashes, extra worktrees,
+submodules and commits absent from local origin refs. It checks again after
+confirmation. These checks work offline and cannot detect changes to the remote
+since the last fetch.
+
+Setup keeps the first `.ai-bak` for existing app settings. When the current file
+matches the setup result, reset restores the original file exactly. In edited JSON it restores
+only managed values that still match setup. Edited TOML and commented JSON
+stay in place with their backups for manual review. Files without backups
+remain in place. T3 theme restoration preserves unrelated preferences.
 
 ### Wi-Fi MAC randomization
 
@@ -89,13 +104,16 @@ place. Apply overwrites the entire target file and revert deletes it, including 
 
 | ID | Effect |
 |---|---|
-| 08 | Chrome policies, Nord and uBlock Origin Lite pinned by default with Complete filtering |
-| 09 | Brave privacy and feature policies and Nord |
+| 08 | Chrome policies including Talk to Type and Tab Compare off, Nord and uBlock Origin Lite pinned by default with Complete filtering |
+| 09 | Brave privacy policies including Leo and local AI off, and Nord |
 | 10 | Firefox policies, Nord and uBlock Origin. **Every startup clears custom trusted sites. Reverting cannot recover them.** |
 | 11 | VS Code manual updates, telemetry and feedback off. Extension updates remain configurable. |
 
 Status reflects local configuration. Partial means an older, modified or
-incomplete configuration. Cinnamon and LightDM are one-time actions.
+incomplete configuration. The picker and `twk --list` show missing or changed
+settings. Restart the browser and check its policy page to confirm enforcement.
+Cinnamon and LightDM are one-time actions. Cinnamon Setup reads back the
+saved wallpaper slideshow configuration for each monitor.
 
 ### Optional OpenSnitch outbound rules
 
@@ -111,6 +129,14 @@ executables are covered. Unidentified processes, other builds and earlier
 priority rules can bypass this restriction. Verify after firewall reloads.
 Revert with e.g. `twk -r 06`. Reverting the last app removes the managed unit and leaves the package installed.
 
+### Tunnel backups
+
+Removing a profile or resetting the tools creates verified, timestamped
+backups in `~/Documents/wgm-backup/` or `~/Documents/wpm-backup/`.
+Keep these private. They may contain WireGuard keys and WARP credentials.
+A failed backup or service teardown leaves the affected configuration in
+place. Reset leaves unrelated files and WireProxy units alone.
+
 WGM checks for matching copies in `/etc/wireguard` before profile removal
 and reset. It disables even stopped wg-quick instances with matching configs
 and leaves differing copies alone.
@@ -124,12 +150,12 @@ missing.
 | Command | Purpose |
 |---|---|
 | `sys` | Uptime, kernel, package count, memory, OS age, battery |
-| `cup` | Check for updates: pacman/AUR packages, Betterfox, cloned repos, this config |
+| `cup` | Check packages with `checkupdates` and yay, then Betterfox, cloned repos and this config. Uses a separate Pacman database |
 | `upp` | Upgrade all packages (system + AUR) |
 | `upc` | Pull the latest arch-config from git |
-| `upf` | Refresh Firefox prefs from Betterfox + local overrides (skips if unchanged) |
+| `upf` | Validate Betterfox and update registered Firefox profiles with local overrides |
 | `uprep` | Pull updates for all cloned repos (stashes local changes) |
-| `upall` | Runs `upp`, `upf`, `uprep`, `upc` together |
+| `upall` | Runs all four independent updates and reports failed steps at the end |
 | `up-mirrors` | Refresh pacman mirrors with reflector |
 | `inst` / `inst -refresh` | fzf package installer (Pacman + AUR) |
 | `uinst` | fzf package remover, flags explicitly-installed packages |
@@ -144,12 +170,18 @@ missing.
 | `rr` | Re-runs the last history command as sudo |
 | `\C-h` | Deduplicated fzf history search bound to Ctrl+H |
 
+`upf` checks registered profiles in both Firefox configuration locations.
+It saves the previous `user.js` as `user.js.arch-config.bak` next to the
+profile file before replacing it. Put persistent changes in
+`data/firefox/user-overrides.js`. A bad download leaves the cache and profiles
+untouched. When offline, a validated cache is used for comparison only.
+
 ## Configuration included
 
-- **Shell**: `.bashrc`, Starship prompt (`starship.toml`), Nord truecolor
+- **Shell**: `.bashrc`, cached Starship initialization, a single WireGuard lookup per prompt and Nord truecolor
   palette
-- **Editor**: Neovim (`init.lua`)
-- **Media**: mpv (`mpv.conf`, `input.conf`, `scripts/hold-space-2x.lua`)
+- **Editor**: Neovim loads Telescope on demand. Space then `q` checks for unsaved edits. Space then `Q` discards them.
+- **Media**: mpv with automatic hardware decoding (`mpv.conf`, `input.conf`, `scripts/hold-space-2x.lua`)
 - **Maintenance**: Topgrade (`topgrade.toml`)
 - **Application policies** are optional via `twk 08 09 10 11`.
 - **Firefox prefs**: [Betterfox](https://github.com/yokoffing/Betterfox)
@@ -158,3 +190,21 @@ missing.
 - The Cinnamon Setup tweak disables recent-file tracking.
 - **App config**: Nord themes for Codex, OpenCode CLI, T3 Code and Zed, plus
   MartianMono fonts in T3 Code/Zed — merged into existing config by `setup.sh`
+- Zed requests the Nord extension on launch unless you set
+  `auto_install_extensions.nord` to `false`.
+
+## Offline tests
+
+Run these commands from the repository root as a regular user.
+
+```bash
+bash tests/tweaks.sh
+python3 -B tests/settings.py
+bash tests/reliability.sh
+bash tests/installer.sh
+```
+
+The installer test uses Bubblewrap to isolate the filesystem and network.
+It substitutes test commands for privilege escalation, package installation,
+system services and desktop settings. The other tests use temporary directories
+and require Bash, Git, Python with tomlkit, and jq.

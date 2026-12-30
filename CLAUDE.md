@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+See [AGENTS.md](AGENTS.md) for review guidance and reference projects.
+
 ## What this is
 
 Personal Arch Linux dotfiles/provisioning repo (Cinnamon/GNOME desktop, Nord theme). `setup.sh` provisions a fresh machine (packages, symlinks, theme, systemd rules); `reset.sh` is its mirror-image undo. Everything else is either a file that gets symlinked/copied into place, or a standalone CLI tool installed to `/usr/local/bin`.
@@ -21,7 +23,7 @@ There is no per-tool subfolder convention (that was tried and abandoned) — `he
 
 ## Commands
 
-Run `bash tests/tweaks.sh` for isolated tweak tests. Verification is:
+See [Offline tests](README.md#offline-tests) for the tweak, settings, reliability and isolated installer suites. Verification is:
 
 - **Syntax check after any edit**: `bash -n <file>` on every script touched.
 - **Isolated reproduction**: for behavior that's hard to verify live (sudo paths, systemd units, fzf pickers), source the relevant helper in a throwaway `bash -c '...'` snippet and assert on output rather than trusting the read.

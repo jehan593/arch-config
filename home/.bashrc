@@ -47,7 +47,22 @@ export FZF_DEFAULT_OPTS="
     --bind=ctrl-a:toggle-all
 "
 
-command -v starship &>/dev/null && eval "$(starship init bash)" || PS1='[\u@\h \W]\$ '
+_init_starship() {
+    local bin cache tmp init version header
+    bin=$(type -P starship) || return 1
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/arch-config/starship.bash"
+    version=$(stat -Lc '%d:%i:%Z:%s' "$bin") || return 1
+    if [[ -s $cache && ! -L $cache && -O $cache ]] &&
+        IFS= read -r header < "$cache" && [[ $header == "# $version" ]]; then
+        source "$cache" && return 0
+    fi
+    init=$("$bin" init bash --print-full-init) && [[ -n $init ]] || return 1
+    if mkdir -p "${cache%/*}" && tmp=$(mktemp "$cache.XXXXXX"); then
+        printf '# %s\n%s\n' "$version" "$init" > "$tmp" && mv -fT "$tmp" "$cache" || rm -f "$tmp"
+    fi
+    eval "$init"
+}
+_init_starship || PS1='[\u@\h \W]\$ '
 command -v zoxide &>/dev/null && eval "$(zoxide init bash)"
 
 fzf_history() {
@@ -72,7 +87,6 @@ fzf_history() {
 bind -x '"\C-h": fzf_history'
 
 IDEAPAD_CONSERVATION="/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode"
-BETTERFOX_HASH_FILE="$HOME/.config/arch-config-files/firefox/betterfox_hash.txt"
 
 # Aliases
 alias ls='ls --color=auto -F'
@@ -361,40 +375,17 @@ cleanup() {
     printfc "$NORD_SNOW_1" "Remaining cache: %s" "$(du -sh /var/cache/pacman/pkg/ 2>/dev/null | cut -f1)"
 }
 
-_build_betterfox_userjs() {
-    local out="$1" key
-    local url="https://raw.githubusercontent.com/yokoffing/Betterfox/main/user.js"
-    local cache="$HOME/.cache/arch-config/betterfox-user.js"
-    local part="$cache.part"
-    mkdir -p "$(dirname "$cache")"
-    if ! curl -fsSL -z "$cache" "$url" -o "$part" &>/dev/null; then
-        rm -f "$part"
-        return 1
-    fi
-    [[ -s "$part" ]] && mv -f "$part" "$cache"
-    rm -f "$part"
-    [[ -f "$cache" ]] || return 1
-    cp "$cache" "$out" || return 1
-    if [[ -f "$ARCH_CONFIG_PATH/data/firefox/user-removals.txt" ]]; then
-        while IFS= read -r key; do
-            [[ -z "$key" ]] && continue
-            sed -i "/user_pref(\"${key}\"/d" "$out"
-        done < "$ARCH_CONFIG_PATH/data/firefox/user-removals.txt"
-    fi
-    if [[ -f "$ARCH_CONFIG_PATH/data/firefox/user-overrides.js" ]]; then
-        printf '\n' >> "$out"
-        cat "$ARCH_CONFIG_PATH/data/firefox/user-overrides.js" >> "$out"
-    fi
-}
-
-_betterfox_profile_dirs() {
-    find "$HOME/.config/mozilla/firefox" -maxdepth 2 -mindepth 2 -name "times.json" 2>/dev/null -printf '%h\n'
-}
-
-_betterfox_profile_current() {
-    local expected="$1" profile_dir="$2"
-    [[ -f "$profile_dir/user.js" ]] || return 1
-    [[ "$(sha256sum "$profile_dir/user.js" | awk '{print $1}')" == "$expected" ]]
+_show_betterfox() {
+    local status detail
+    while IFS='|' read -r status detail; do
+        case "$status" in
+            current)  printfc "$NORD_GREEN" "Matches preferences: %s" "$detail" ;;
+            updated)  printfc "$NORD_GREEN" "Updated profile: %s" "$detail" ;;
+            outdated) printfc "$NORD_YELLOW" "Preferences differ: %s (run upf when online)" "$detail" ;;
+            error)    printfc "$NORD_RED" "%s" "$detail" ;;
+            *)        printfc "$NORD_YELLOW" "%s" "$detail" ;;
+        esac
+    done
 }
 
 _git_behind_status() {
@@ -415,29 +406,35 @@ _git_behind_status() {
 }
 
 _print_pkg_updates() {
-    local repo pkg line count=0 afd
-    exec {afd}< <(yay -Qua 2>/dev/null </dev/null)
-    local all_updates=$(pacman -Qu 2>/dev/null | grep -v '\[.*\]')
-    local aur_updates=$(cat <&"$afd")
-    exec {afd}<&-
-    PKG_UPDATE_COUNT=0
-
-    if [[ -z "$all_updates" && -z "$aur_updates" ]]; then
-        return 0
+    local tmpd=$1 repo pkg line count=0 failed=0 rc=0 all_updates aur_updates
+    local db="${CHECKUPDATES_DB:-${TMPDIR:-/tmp}/checkup-db-$UID}"
+    all_updates=$(CHECKUPDATES_DB="$db" checkupdates --nocolor) || rc=$?
+    if (( rc != 0 && rc != 2 )); then
+        printfc "$NORD_RED" "Repository update check failed"
+        failed=1
     fi
+    # yay returns 1 with no diagnostic when no AUR updates are available.
+    rc=0
+    aur_updates=$(yay -Qua --color never 2>"$tmpd/aur.err" </dev/null) || rc=$?
+    if (( rc > 1 )) || { (( rc == 1 )) && [[ -s $tmpd/aur.err || -n $aur_updates ]]; }; then
+        printfc "$NORD_RED" "AUR update check failed: %s" "$(< "$tmpd/aur.err")"
+        failed=1
+    fi
+    PKG_UPDATE_COUNT=0
+    [[ -n $all_updates || -n $aur_updates ]] || return "$failed"
     printfc "$NORD_BLUE" "\n>Packages"
     if [[ -n "$all_updates" ]]; then
-        local pkgs=($(echo "$all_updates" | awk '{print $1}'))
+        local -a pkgs
+        mapfile -t pkgs < <(awk '{print $1}' <<< "$all_updates")
         declare -A pkg_repo
         while read -r repo pkg; do
             pkg_repo["$pkg"]="$repo"
-        done < <(pacman -Sp --print-format '%r %n' "${pkgs[@]}" 2>/dev/null)
+        done < <(pacman -Sp --dbpath "$db" --print-format '%r %n' "${pkgs[@]}" 2>/dev/null)
 
         declare -A repo_updates
         while IFS= read -r line; do
             read -r pkg _ <<< "$line"
-            repo="${pkg_repo[$pkg]}"
-            [[ -z "$repo" ]] && continue
+            repo="${pkg_repo[$pkg]:-Repositories}"
             repo_updates["$repo"]+="$line"$'\n'
         done <<< "$all_updates"
 
@@ -451,7 +448,7 @@ _print_pkg_updates() {
                 [[ -z "$line" ]] && continue
                 read -r pkg ver <<< "$line"
                 printfc "$NORD_YELLOW" " %s $NORD_SNOW_1[%s]" "$pkg" "$ver"
-                ((count++))
+                ((count+=1))
             done <<< "${repo_updates[$repo]}"
         done
     fi
@@ -461,28 +458,23 @@ _print_pkg_updates() {
             [[ -z "$line" ]] && continue
             read -r pkg ver <<< "$line"
             printfc "$NORD_YELLOW" " %s $NORD_SNOW_1[%s]" "$pkg" "$ver"
-            ((count++))
+            ((count+=1))
         done <<< "$aur_updates"
     fi
     PKG_UPDATE_COUNT="$count"
+    return "$failed"
 }
 
 cup() {
-    local sync_ok=true
-    if ! sudo pacman -Sy --noconfirm &>/dev/null; then
-        printfc "$NORD_RED" "Failed to sync package database"
-        echo ""
-        sync_ok=false
-    fi
+    local failed=0
     local count=0 entry repo_url repo_dest repo_path repo_name i=0
     local sl s_label s_val s_total=0 s_err_total=0
     local -a st_behind=() st_err=()
-    local bf_new bf_dir bf_p bf_global_new=false bf_behind=()
     local tmpd bgfd
     tmpd=$(mktemp -d) || return 1
     exec {bgfd}< <(
         set +m
-        ( _build_betterfox_userjs "$tmpd/betterfox.js" && touch "$tmpd/betterfox.ok" ) </dev/null &
+        ( python3 -B "$ARCH_CONFIG_PATH/helpers/betterfox.py" check > "$tmpd/betterfox" || touch "$tmpd/betterfox.failed" ) </dev/null &
         for (( i = 0; i < ${#CLONE_REPOS[@]}; i++ )); do
             IFS='|' read -r repo_url repo_dest <<< "${CLONE_REPOS[$i]}"
             repo_path="${repo_dest/#\~/$HOME}"
@@ -494,14 +486,11 @@ cup() {
         wait
     )
 
-    if [[ "$sync_ok" == true ]]; then
-        _print_pkg_updates
-        count="$PKG_UPDATE_COUNT"
-    fi
-
+    _print_pkg_updates "$tmpd" || failed=1
+    count="$PKG_UPDATE_COUNT"
     if [[ "$count" -gt 0 ]]; then
         printfc "$NORD_YELLOW" "\n%d update(s) available" "$count"
-    elif [[ "$sync_ok" == true ]]; then
+    elif (( ! failed )); then
         printfc "$NORD_BLUE" "\n>Packages"
         printfc "$NORD_GREEN" "Up to date"
     fi
@@ -510,27 +499,8 @@ cup() {
     exec {bgfd}<&-
 
     printfc "$NORD_BLUE" "\n>Betterfox"
-    if [[ -f "$tmpd/betterfox.ok" ]]; then
-        bf_new=$(sha256sum "$tmpd/betterfox.js" | awk '{print $1}')
-        if [[ ! -f "$BETTERFOX_HASH_FILE" ]] || [[ "$(cat "$BETTERFOX_HASH_FILE")" != "$bf_new" ]]; then
-            bf_global_new=true
-        fi
-        while IFS= read -r bf_dir; do
-            _betterfox_profile_current "$bf_new" "$bf_dir" || bf_behind+=("$(basename "$bf_dir")")
-        done < <(_betterfox_profile_dirs)
-        if [[ "${#bf_behind[@]}" -eq 0 ]]; then
-            printfc "$NORD_GREEN" "Up to date"
-        elif [[ "$bf_global_new" == true ]]; then
-            printfc "$NORD_YELLOW" "Update available, run 'upf'"
-        else
-            printfc "$NORD_YELLOW" "New or outdated profile(s), run 'upf'"
-            for bf_p in "${bf_behind[@]}"; do
-                printfc "$NORD_YELLOW" " %s" "$bf_p"
-            done
-        fi
-    else
-        printfc "$NORD_RED" "Check failed: could not download Betterfox"
-    fi
+    _show_betterfox < "$tmpd/betterfox"
+    [[ ! -f "$tmpd/betterfox.failed" ]] || failed=1
 
     printfc "$NORD_BLUE" "\n>Cloned Repos"
     for (( i = 0; i < ${#CLONE_REPOS[@]}; i++ )); do
@@ -543,7 +513,7 @@ cup() {
             fi
         else
             st_err+=("$s_label|$s_val")
-            ((s_err_total++))
+            ((s_err_total+=1))
         fi
     done
 
@@ -554,7 +524,9 @@ cup() {
             printfc "$NORD_YELLOW" "%s %d commit(s) behind, run 'uprep'" "$sb" "$bv"
         done
         printfc "$NORD_YELLOW" "%d update(s) available" "$s_total"
-    elif (( s_err_total > 0 )); then
+    fi
+    if (( s_err_total > 0 )); then
+        failed=1
         local se ev esl
         for sl in "${st_err[@]}"; do
             IFS='|' read -r se ev <<< "$sl"
@@ -564,7 +536,7 @@ cup() {
                 fetchfail)   printfc "$NORD_RED" "%s fetch failed" "$se" ;;
             esac
         done
-    else
+    elif (( s_total == 0 )); then
         printfc "$NORD_GREEN" "Up to date"
     fi
 
@@ -578,6 +550,7 @@ cup() {
             printfc "$NORD_GREEN" "Up to date"
         fi
     else
+        failed=1
         case "$s_val" in
             missing)     printfc "$NORD_YELLOW" "%s not found" "$s_label" ;;
             noupstream)  printfc "$NORD_YELLOW" "%s has no upstream branch" "$s_label" ;;
@@ -585,6 +558,7 @@ cup() {
         esac
     fi
     rm -rf "$tmpd"
+    return "$failed"
 }
 
 _record_history() {
@@ -669,52 +643,11 @@ uinst() {
 }
 
 upf() {
-    local temp_file new_hash profile_dir updated=0 current=0 failed=0
-
+    local result rc=0
     printfc "$NORD_BLUE" "\n>Firefox Config"
-
-    temp_file=$(mktemp)
-    if [[ -z "$temp_file" ]] || ! _build_betterfox_userjs "$temp_file"; then
-        rm -f "$temp_file"
-        printfc "$NORD_RED" "Failed to download Betterfox"
-        return 1
-    fi
-
-    new_hash=$(sha256sum "$temp_file" | awk '{print $1}')
-
-    while IFS= read -r profile_dir; do
-        if _betterfox_profile_current "$new_hash" "$profile_dir"; then
-            ((current++))
-            continue
-        fi
-        if cp "$temp_file" "$profile_dir/user.js"; then
-            printfc "$NORD_GREEN" "Updated profile: %s" "$(basename "$profile_dir")"
-            ((updated++))
-        else
-            printfc "$NORD_RED" "Failed profile: %s" "$(basename "$profile_dir")"
-            ((failed++))
-        fi
-    done < <(_betterfox_profile_dirs)
-
-    rm -f "$temp_file"
-
-    local total=$((updated + current + failed))
-    if [[ "$total" -eq 0 ]]; then
-        printfc "$NORD_RED" "No Firefox profiles found"
-        return 1
-    fi
-
-    if [[ "$current" -gt 0 ]]; then
-        printfc "$NORD_GREEN" "%d profile(s) already up to date" "$current"
-    fi
-    if [[ "$updated" -gt 0 ]]; then
-        mkdir -p "$(dirname "$BETTERFOX_HASH_FILE")"
-        printf '%s' "$new_hash" > "$BETTERFOX_HASH_FILE"
-    fi
-    if [[ "$updated" -eq 0 && "$failed" -gt 0 ]]; then
-        printfc "$NORD_RED" "Failed to update profile(s)"
-        return 1
-    fi
+    result=$(python3 -B "$ARCH_CONFIG_PATH/helpers/betterfox.py" apply) || rc=$?
+    _show_betterfox <<< "$result"
+    return "$rc"
 }
 
 upc() {
@@ -731,7 +664,7 @@ upc() {
 
 uprep() {
     printfc "$NORD_BLUE" "\n>Repo Sync"
-    local found=false updated=0 i=0
+    local found=false updated=0 failed=0 i=0
     local entry repo_url repo_dest repo_path repo_name
     local sl s_label s_val
     local tmpd bgfd
@@ -764,20 +697,28 @@ uprep() {
             found=true
             sl=$(< "$tmpd/repo.$i")
             IFS='|' read -r s_label s_val <<< "$sl"
-            if [[ "$s_val" =~ ^[0-9]+$ ]] && (( s_val == 0 )); then
+            if [[ ! $s_val =~ ^[0-9]+$ ]]; then
+                printfc "$NORD_RED" "Check failed for %s (%s)" "$repo_name" "$s_val"
+                ((failed+=1))
+                continue
+            elif (( s_val == 0 )); then
                 continue
             fi
             printfc "$NORD_YELLOW" "Pulling %s..." "$repo_name"
-            if git -C "$repo_path" pull --rebase --autostash; then
+            if git -C "$repo_path" rebase --autostash '@{u}'; then
                 printfc "$NORD_GREEN" "Updated %s" "$repo_name"
-                ((updated++))
+                ((updated+=1))
             else
                 printfc "$NORD_RED" "Failed to update %s." "$repo_name"
+                ((failed+=1))
             fi
         fi
     done
     rm -rf "$tmpd"
-    if [[ "$found" == false ]]; then
+    if (( failed )); then
+        printfc "$NORD_RED" "%d repo(s) failed, %d updated" "$failed" "$updated"
+        return 1
+    elif [[ "$found" == false ]]; then
         printfc "$NORD_YELLOW" "No cloned repos found — run setup.sh to clone them."
     elif (( updated == 0 )); then
         printfc "$NORD_GREEN" "All repos up to date"
@@ -787,17 +728,27 @@ uprep() {
 }
 
 upall() {
-    upp && upf && uprep && upc
+    local step
+    local -a failed=()
+    for step in upp upf uprep upc; do
+        "$step" || failed+=("$step")
+    done
+    if (( ${#failed[@]} )); then
+        printfc "$NORD_RED" "\nFailed update steps: %s" "${failed[*]}"
+        return 1
+    fi
+    printfc "$NORD_GREEN" "\nAll update steps completed."
 }
 
 upp() {
-    sudo pacman -Sy --noconfirm &>/dev/null
-    _print_pkg_updates
-    echo ""
+    printfc "$NORD_BLUE" ">Upgrading Packages: Repositories"
     if sudo pacman -Syu --noconfirm; then
         echo ""
         printfc "$NORD_BLUE" ">Upgrading Packages: AUR"
-        yay -Sua --noconfirm
+        if ! yay -Sua --noconfirm; then
+            printfc "$NORD_RED" "Failed to upgrade AUR packages"
+            return 1
+        fi
         echo ""
         return 0
     else
@@ -811,7 +762,7 @@ up-mirrors() {
     printfc "$NORD_BLUE" "\n>Mirror Update"
     if sudo reflector --latest 20 --protocol https --sort rate --save /etc/pacman.d/mirrorlist; then
         printfc "$NORD_GREEN" "Mirrors updated"
-        sudo pacman -Syyu || printfc "$NORD_RED" "Failed to sync or upgrade packages"
+        sudo pacman -Syyu || { printfc "$NORD_RED" "Failed to sync or upgrade packages"; return 1; }
     else
         printfc "$NORD_RED" "Failed to update mirrors"
         return 1

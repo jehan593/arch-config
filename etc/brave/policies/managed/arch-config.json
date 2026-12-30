@@ -6,6 +6,7 @@
   "BraveWalletDisabled": true,
   "BraveVPNDisabled": 1,
   "BraveAIChatEnabled": false,
+  "BraveLocalAIEnabled": false,
   "TorDisabled": true,
   "BraveNewsDisabled": true,
   "BraveTalkDisabled": true,

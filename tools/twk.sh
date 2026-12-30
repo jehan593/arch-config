@@ -184,8 +184,21 @@ source = "directory://" + folder
 bg_list = CinnamonBg.List.new()
 loop = GLib.MainLoop()
 result = {"done": False}
+verification = None
+
+def verify_saved():
+    if not verification.get_n_items() or verification.get_n_items() != bg_list.get_n_items():
+        return True
+    if any(not item.props.slideshow or item.props.slideshow_source != source
+           or item.props.picture_options == "none" for item in verification):
+        return True
+    print(f"Verified Cinnamon slideshow for {verification.get_n_items()} monitor(s): {source}")
+    result["done"] = True
+    loop.quit()
+    return False
 
 def configure_when_ready():
+    global verification
     if bg_list.get_n_items() == 0:
         return True
     count = 0
@@ -204,16 +217,14 @@ def configure_when_ready():
             count += 1
     if count:
         bg_list.save()
-        print(f"Updated Cinnamon slideshow for {count} monitor(s): {source}")
-    else:
-        print("Cinnamon slideshow already configured")
-    result["done"] = True
-    loop.quit()
+    # Read back through a fresh list so in-memory changes alone cannot pass.
+    verification = CinnamonBg.List.new()
+    GLib.timeout_add(100, verify_saved)
     return False
 
 def timeout():
     if not result["done"]:
-        print("Cinnamon background list did not become ready", file=sys.stderr)
+        print("Could not confirm the saved Cinnamon slideshow", file=sys.stderr)
         loop.quit()
     return False
 
@@ -886,12 +897,7 @@ _twk_opensnitch() {
     local app pattern action name rule config base=/etc/opensnitchd/arch-config
     local dir="$base/rules" unit=arch-config-opensnitch.service
     local file="/etc/systemd/system/$unit"
-    case "$1" in
-        04) app=fdm; pattern='/opt/freedownloadmanager/fdm' ;;
-        05) app=ovd; pattern='/usr/bin/open-video-downloader|/.+/com[.]jelleglebbeek[.]youtube-dl-gui/bin/(yt-dlp|ffmpeg|ffprobe|deno|AtomicParsley)' ;;
-        06) app=firefox; pattern='/usr/lib/firefox/firefox(-bin)?' ;;
-        07) app=mullvad; pattern='/opt/mullvad-browser/mullvadbrowser([.]real)?' ;;
-    esac
+    _twk_rule_target "$1"
     if [[ $2 == revert ]]; then
         sudo test -d "$dir" || return 0
         sudo rm -f -- "$dir/00-arch-config-$app-"{allow,deny}.json || return 1
@@ -924,13 +930,7 @@ _twk_opensnitch() {
     # Priority rules run in name order. Allow localhost before denying other destinations.
     for action in allow deny; do
         name="00-arch-config-$app-$action"
-        rule=$(jq -n --arg name "$name" --arg action "$action" --arg path "^($pattern)$" '
-            {type:"regexp", operand:"process.path", sensitive:true, data:$path} as $process |
-            {name:$name, action:$action, enabled:true, precedence:true, duration:"always",
-             created:(now|todate), updated:(now|todate),
-             operator:(if $action == "deny" then $process else
-                {type:"list", operand:"list", list:[$process,
-                    {type:"regexp", operand:"dest.ip", data:"^(127[.].*|::1)$"}]} end)}') || return 1
+        rule=$(_twk_rule "$name" "$action" "$pattern") || return 1
         # OpenSnitch 1.7 watches write events, not renames.
         sudo tee "$dir/$name.json" >/dev/null <<< "$rule" || return 1
     done
@@ -959,8 +959,8 @@ _twk_registry() {
 05|OVD loopback|OpenSnitch outbound rules for Open Video Downloader and bundled helpers
 06|Firefox loopback|OpenSnitch outbound rules for Firefox
 07|Mullvad Browser loopback|OpenSnitch outbound rules for Mullvad Browser
-08|Chrome policies|Restrict AI and reporting, install Nord and pin uBlock Origin Lite with Complete filtering
-09|Brave policies|Restrict AI, reporting, Rewards and bundled services, install Nord
+08|Chrome policies|Restrict AI including Talk to Type and Tab Compare, limit reporting, install Nord and pin uBlock Origin Lite with Complete filtering
+09|Brave policies|Restrict Leo, local AI, reporting, Rewards and bundled services, install Nord
 10|Firefox policies|Install Nord and uBlock Origin, reset trusted sites on every startup and limit telemetry
 11|VS Code policies|Manual app updates, telemetry and feedback off, extension updates unchanged
 EOF
@@ -1063,10 +1063,19 @@ if [[ ${#_TWK_LINES[@]} -eq 0 ]]; then
     exit 0
 fi
 
+_twk_row() {
+    local id name desc status reason
+    IFS='|' read -r id name desc <<< "$1"
+    IFS='|' read -r status reason <<< "$(_twk_status "$id")"
+    if [[ -n $reason ]]; then
+        desc="$reason — $desc"
+    fi
+    printf '%s  %-12s %-28s %s\n' "$id" "$status" "$name" "$desc"
+}
+
 if [[ "${1:-}" == "--list" ]]; then
     for line in "${_TWK_LINES[@]}"; do
-        IFS='|' read -r id name desc <<< "$line"
-        printf '%s  %-12s %-28s %s\n' "$id" "$(_twk_status "$id")" "$name" "$desc"
+        _twk_row "$line"
     done
     exit 0
 fi
@@ -1084,8 +1093,7 @@ if [[ $# -gt 0 ]]; then
 else
     items=()
     for line in "${_TWK_LINES[@]}"; do
-        IFS='|' read -r id name desc <<< "$line"
-        items+=("$(printf '%s  %-12s %-28s %s' "$id" "$(_twk_status "$id")" "$name" "$desc")")
+        items+=("$(_twk_row "$line")")
     done
 
     fzf_header="Tweaks (Tab: multi-select, Enter: apply)"

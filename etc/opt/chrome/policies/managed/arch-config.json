@@ -1,5 +1,7 @@
 {
   "AIModeSettings": 1,
+  "VoiceTypingSettings": 2,
+  "TabCompareSettings": 2,
   "CreateThemesSettings": 2,
   "HelpMeWriteSettings": 2,
   "DevToolsGenAiSettings": 2,

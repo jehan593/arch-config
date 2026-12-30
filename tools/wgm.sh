@@ -5,6 +5,7 @@
 source "$ARCH_CONFIG_PATH/helpers/colors-nord.sh"
 source "$ARCH_CONFIG_PATH/helpers/printer.sh"
 source "$ARCH_CONFIG_PATH/helpers/dep-checker.sh"
+source "$ARCH_CONFIG_PATH/helpers/tunnel-backup.sh"
 source "$ARCH_CONFIG_PATH/helpers/wgm-helper.sh"
 
 missing_deps=$(_test_dependencies wg wg-quick fzf) || {
@@ -255,17 +256,15 @@ wgm_rm() {
         return 1
     fi
 
-    mkdir -p "$BACKUP_ROOT"
-    chown -R "$REAL_USER:$REAL_USER" "$BACKUP_ROOT"
-    local backup_file="$BACKUP_ROOT/${selected}.conf"
-    if ! cp "$target" "$backup_file"; then
+    local backup_file
+    if ! backup_file=$(_tunnel_backup "$target" "$BACKUP_ROOT" "$REAL_USER"); then
         printfc "$NORD_RED" "Failed to back up %s — aborting removal" "$selected"
         return 1
     fi
 
     printfc "$NORD_BLUE" "\n>Removing Profile"
     _wgm_remove_instance "$target" || return 1
-    rm -f "$target" || return 1
+    cmp -s "$target" "$backup_file" && rm -f -- "$target" || return 1
     printfc "$NORD_GREEN" "Profile removed"
     printfc "$NORD_GREEN" "Backup: %s" "$backup_file"
 }
