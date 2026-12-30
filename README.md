@@ -179,6 +179,7 @@ missing.
 | Command | Purpose |
 |---|---|
 | `sys` | Uptime, kernel, package count, memory, OS age, battery |
+| `syscheck [-v]` | Check system health, list pending `.pacnew` files and show this boot's journal errors. Use `-v` for every entry |
 | `cup` | Check packages with `checkupdates` and yay, then Betterfox, cloned repos and this config. Uses a separate Pacman database |
 | `upp` | Upgrade all packages (system + AUR) |
 | `upc` | Pull the latest arch-config from git |
@@ -198,6 +199,18 @@ missing.
 | `conf` | Opens the repo in Zed, if installed |
 | `rr` | Re-runs the last history command as sudo |
 | `\C-h` | Deduplicated fzf history search bound to Ctrl+H |
+
+`syscheck` validates sudo before starting and reuses an existing session when
+available. Cancelling authentication stops the check. Only SMART, the
+`/etc` scan and the journal query use sudo. They cannot prompt again mid-run.
+An incomplete check shows a warning. The clock row uses the current NTP
+status and shows the last successful systemd-timesyncd sync when available.
+
+Journal details show the first timestamp, source and repeat count. Matching
+entries of the same severity are grouped, including ACPI lookup errors by
+firmware error code. Red marks critical or higher priority, yellow marks
+errors. The journal contributes one warning to the summary regardless of
+entry count. Use `syscheck -v` or `syscheck --verbose` to see each message.
 
 `upf` checks registered profiles in both Firefox configuration locations.
 It saves the previous `user.js` as `user.js.arch-config.bak` next to the
@@ -230,11 +243,13 @@ Run these commands from the repository root as a regular user.
 bash tests/tweaks.sh
 python3 -B tests/settings.py
 bash tests/reliability.sh
+bash tests/syscheck.sh
 bash tests/installer.sh
 ```
 
 Regression tests cover package selection and exit codes, failed cache updates,
 mirror recovery, tunnel conflicts and DNS, GRUB drift and browser policies.
+The syscheck suite simulates sudo, hardware readings and journal events.
 The installer test uses Bubblewrap to isolate the filesystem and network.
 It substitutes test commands for privilege escalation, package installation,
 system services and desktop settings. The other tests use temporary directories

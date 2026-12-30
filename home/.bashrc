@@ -157,64 +157,179 @@ _syscheck_row() {
     printfc "$color" "  %s  %-14s %s" "$icon" "$label" "$value"
 }
 
-syscheck() {
-    local bad=0 warn=0 line pct mnt avail used d out errs count
-    local bat cap status full design health mt mu ma st su mpct t failed sudo_ok=true power
+_syscheck_clock() {
+    local state stamp elapsed suffix=""
+    if ! state=$(timedatectl show -p NTP -p NTPSynchronized 2>/dev/null); then
+        _syscheck_row warn Clock "could not be checked"
+    elif grep -qx 'NTP=no' <<< "$state"; then
+        _syscheck_row warn Clock "network time synchronization disabled"
+    elif grep -qx 'NTPSynchronized=no' <<< "$state"; then
+        _syscheck_row warn Clock "not synced"
+    elif grep -qx 'NTPSynchronized=yes' <<< "$state"; then
+        # Only timesyncd provides this marker. Current sync status takes precedence.
+        if stamp=$(stat -c %Y /run/systemd/timesync/synchronized 2>/dev/null) &&
+            [[ $stamp =~ ^[0-9]+$ ]] && (( stamp > 0 && stamp <= EPOCHSECONDS )); then
+            elapsed=$(( (EPOCHSECONDS - stamp) / 60 ))
+            if (( elapsed >= 1440 )); then
+                suffix=" · last sync $((elapsed / 1440))d $((elapsed / 60 % 24))h ago"
+            elif (( elapsed >= 60 )); then
+                suffix=" · last sync $((elapsed / 60))h $((elapsed % 60))m ago"
+            elif (( elapsed )); then
+                suffix=" · last sync ${elapsed}m ago"
+            else
+                suffix=" · last sync less than a minute ago"
+            fi
+        fi
+        _syscheck_row ok Clock "synced$suffix"
+    else
+        _syscheck_row warn Clock "could not be checked"
+    fi
+}
 
-    sudo -v || sudo_ok=false
+_syscheck_pacnew() {
+    local fd pid file status
+    local -a files
+    exec {fd}< <(sudo -n find /etc -xdev -name '*.pacnew' -print0 2>/dev/null)
+    pid=$!
+    mapfile -d '' -t files <&"$fd"
+    exec {fd}<&-
+    if ! wait "$pid"; then
+        status="scan incomplete · ${#files[@]} file(s) found"
+    elif (( ${#files[@]} )); then
+        status="${#files[@]} file(s) in /etc, review with pacdiff"
+    else
+        _syscheck_row ok Pacnew "none in /etc"
+        return
+    fi
+    _syscheck_row warn Pacnew "$status"
+    for file in "${files[@]}"; do
+        printfc "$NORD_SNOW_1" "       %q" "$file"
+    done
+}
+
+_syscheck_journal() {
+    local report total groups priority stamp source count message color suffix
+    if ! report=$(
+        set -o pipefail
+        sudo -n journalctl -b -p err --no-pager --all -o json \
+            --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM,_SYSTEMD_UNIT |
+            python3 -B "$ARCH_CONFIG_PATH/helpers/syscheck-journal.py" "$@"
+    ); then
+        _syscheck_row warn Journal "could not be read"
+        return
+    fi
+    read -r total groups <<< "$report"
+    if (( total == 0 )); then
+        _syscheck_row ok Journal "no errors this boot"
+        return
+    fi
+    suffix=""
+    if (( groups < total )); then
+        suffix=" · $groups group(s) · syscheck -v for all entries"
+    fi
+    _syscheck_row warn Journal "$total error(s) this boot$suffix"
+    while IFS=$'\t' read -r priority stamp source count message; do
+        color=$NORD_YELLOW
+        (( priority <= 2 )) && color=$NORD_RED
+        suffix=""
+        (( count > 1 )) && suffix=" ×$count"
+        printfc "$color" "     %s  %s%s" "$stamp" "$source" "$suffix"
+        printfc "$NORD_SNOW_1" "       %s" "$message"
+    done <<< "${report#*$'\n'}"
+}
+
+syscheck() {
+    local bad=0 warn=0 pct mnt avail used d out t failed disks type found=0
+    local bat cap status full design health mt mu ma st su mpct power memory rc
+    case "$*" in
+        '') ;;
+        -v|--verbose) set -- -v ;;
+        *) printfc "$NORD_YELLOW" "Usage: syscheck [-v|--verbose]"; return 2 ;;
+    esac
+    # Authenticate once before printing results. Never prompt during a check.
+    if ! sudo -v; then
+        printfc "$NORD_RED" "Sudo authentication failed. No checks run."
+        return 1
+    fi
 
     printfc "$NORD_BLUE" "\n>Services"
-    failed=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd, - | sed 's/,/, /g')
-    if [[ -z "$failed" ]]; then
+    if ! failed=$(systemctl --failed --no-legend --plain --no-pager 2>/dev/null); then
+        _syscheck_row warn "Failed units" "could not be read"
+    elif [[ -z $failed ]]; then
         _syscheck_row ok "Failed units" "none"
     else
-        _syscheck_row bad "Failed units" "$failed"
+        failed=$(awk '{print $1}' <<< "$failed" | paste -sd, -)
+        _syscheck_row bad "Failed units" "${failed//,/, }"
     fi
 
     printfc "$NORD_BLUE" "\n>Disk usage"
-    while read -r pct mnt avail; do
-        used=${pct%\%}
-        if (( used >= 95 )); then
-            _syscheck_row bad "$mnt" "$pct used · $avail free"
-        elif (( used >= 85 )); then
-            _syscheck_row warn "$mnt" "$pct used · $avail free"
-        else
-            _syscheck_row ok "$mnt" "$pct used · $avail free"
-        fi
-    done < <(df -hPT -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 && $2 !~ /^fuse/ && $7 !~ /^\/tmp\// {print $6, $7, $5}')
+    if out=$(LC_ALL=C df -h -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs \
+        --output=fstype,pcent,avail,target 2>/dev/null); then
+        while read -r type pct avail mnt; do
+            [[ $type == Type || $type == fuse* || $mnt == /tmp/* ]] && continue
+            [[ -n $mnt ]] || continue
+            found=1
+            used=${pct%\%}
+            if [[ ! $used =~ ^[0-9]+$ ]]; then
+                _syscheck_row warn "$mnt" "usage unavailable"
+            elif (( used >= 95 )); then
+                _syscheck_row bad "$mnt" "$pct used · $avail free"
+            elif (( used >= 85 )); then
+                _syscheck_row warn "$mnt" "$pct used · $avail free"
+            else
+                _syscheck_row ok "$mnt" "$pct used · $avail free"
+            fi
+        done <<< "$out"
+    fi
+    (( found )) || _syscheck_row warn "Disk usage" "could not be read"
 
     printfc "$NORD_BLUE" "\n>Disk health"
+    found=0
     if ! command -v smartctl &>/dev/null; then
         _syscheck_row warn "smartctl" "not installed (pacman -S smartmontools)"
-    elif [[ "$sudo_ok" != true ]]; then
-        _syscheck_row warn "SMART" "skipped, sudo authentication failed"
     else
-        while read -r d; do
-            [[ -e "/sys/block/$d/device" ]] || continue
-            out=$(sudo smartctl -H "/dev/$d" 2>&1)
-            if grep -qE 'PASSED|Health Status: OK' <<< "$out"; then
-                _syscheck_row ok "/dev/$d" "healthy"
-            elif grep -qE 'FAILED|Health Status: .*(CRITICAL|FAIL)' <<< "$out"; then
-                _syscheck_row bad "/dev/$d" "SMART check FAILED, back up your data"
-            else
-                _syscheck_row info "/dev/$d" "no SMART data"
-            fi
-        done < <(lsblk -dno NAME,TYPE 2>/dev/null | awk '$2=="disk" {print $1}')
+        if disks=$(lsblk -dno NAME,TYPE 2>/dev/null); then
+            while read -r d type; do
+                [[ $type == disk && -e /sys/block/$d/device ]] || continue
+                found=1
+                # smartctl also returns nonzero when a disk reports failure.
+                rc=0
+                out=$(sudo -n smartctl -H "/dev/$d" 2>&1) || rc=$?
+                if grep -qE 'self-assessment test result: FAILED|Health Status: .*(CRITICAL|FAIL)' <<< "$out"; then
+                    _syscheck_row bad "/dev/$d" "SMART check FAILED, back up your data"
+                elif (( rc == 0 )) && grep -qE 'PASSED|Health Status: OK' <<< "$out"; then
+                    _syscheck_row ok "/dev/$d" "healthy"
+                else
+                    _syscheck_row warn "/dev/$d" "SMART health could not be verified"
+                fi
+            done <<< "$disks"
+        fi
+        (( found )) || _syscheck_row warn Disks "could not be read"
     fi
 
     printfc "$NORD_BLUE" "\n>Memory"
-    read -r mt mu ma < <(free -m | awk '/^Mem:/ {print $2, $3, $7}')
-    read -r st su < <(free -m | awk '/^Swap:/ {print $2, $3}')
-    mpct=$(( mu * 100 / mt ))
-    if (( mpct >= 90 )); then
-        _syscheck_row warn "RAM" "$mpct% used · $ma MiB available"
-    else
-        _syscheck_row ok "RAM" "$mpct% used · $ma MiB available"
+    if memory=$(LC_ALL=C free -m 2>/dev/null); then
+        read -r mt mu ma < <(awk '/^Mem:/ {print $2, $3, $7}' <<< "$memory") || :
+        read -r st su < <(awk '/^Swap:/ {print $2, $3}' <<< "$memory") || :
     fi
-    _syscheck_row info "Swap" "$su / $st MiB used"
+    if [[ ${mt:-} =~ ^[1-9][0-9]*$ && ${mu:-} =~ ^[0-9]+$ && ${ma:-} =~ ^[0-9]+$ ]]; then
+        mpct=$(( mu * 100 / mt ))
+        if (( mpct >= 90 )); then
+            _syscheck_row warn RAM "$mpct% used · $ma MiB available"
+        else
+            _syscheck_row ok RAM "$mpct% used · $ma MiB available"
+        fi
+    else
+        _syscheck_row warn RAM "could not be read"
+    fi
+    if [[ ${st:-} =~ ^[0-9]+$ && ${su:-} =~ ^[0-9]+$ ]]; then
+        _syscheck_row info Swap "$su / $st MiB used"
+    else
+        _syscheck_row warn Swap "could not be read"
+    fi
 
-    t=$(cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1)
-    if [[ -n "$t" ]]; then
+    if t=$(cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1) &&
+        [[ $t =~ ^-?[0-9]+$ ]]; then
         printfc "$NORD_BLUE" "\n>Temperature"
         t=$(( t / 1000 ))
         if (( t >= 90 )); then
@@ -224,28 +339,46 @@ syscheck() {
         else
             _syscheck_row ok "Hottest" "$t°C"
         fi
+    elif [[ -d /sys/class/thermal/thermal_zone0 ]]; then
+        _syscheck_row warn Temperature "could not be read"
     fi
 
     for bat in /sys/class/power_supply/BAT*; do
         [[ -e "$bat" ]] || continue
         printfc "$NORD_BLUE" "\n>Battery"
-        cap=$(< "$bat/capacity")
-        status=$(< "$bat/status")
-        if [[ -r "$bat/energy_full" ]]; then
-            full=$(< "$bat/energy_full"); design=$(< "$bat/energy_full_design")
+        status=$(cat "$bat/status" 2>/dev/null) || status=Unknown
+        case "$status" in
+            Charging) power=AC ;;
+            Discharging) power=battery ;;
+            *) power=unknown ;;
+        esac
+        local supply
+        for supply in /sys/class/power_supply/*; do
+            if [[ -r $supply/type && $(< "$supply/type") == Mains &&
+                  -r $supply/online && $(< "$supply/online") == 1 ]]; then
+                power=AC
+                break
+            fi
+        done
+        if [[ $power == unknown ]]; then
+            _syscheck_row warn Power "could not be determined"
         else
-            full=$(< "$bat/charge_full"); design=$(< "$bat/charge_full_design")
+            _syscheck_row ok Power "on $power"
         fi
-        health=$(( design > 0 ? full * 100 / design : 0 ))
-        if [[ "$(grep -lx 1 /sys/class/power_supply/*/online 2>/dev/null | while read -r f; do [[ "$(< "${f%/online}/type")" == Mains ]] && echo y; done)" == y ]]; then
-            power="AC"
-        elif [[ "$status" == Discharging ]]; then
-            power="battery"
+        if cap=$(cat "$bat/capacity" 2>/dev/null) && [[ $cap =~ ^[0-9]+$ ]]; then
+            _syscheck_row ok Charge "$cap% · $status"
         else
-            power="AC"
+            _syscheck_row warn Charge "could not be read"
         fi
-        _syscheck_row ok "Power" "on $power"
-        _syscheck_row ok "Charge" "$cap% · $status"
+        local metric=energy
+        [[ -r $bat/energy_full ]] || metric=charge
+        if ! full=$(cat "$bat/${metric}_full" 2>/dev/null) ||
+            ! design=$(cat "$bat/${metric}_full_design" 2>/dev/null) ||
+            [[ ! $full =~ ^[1-9][0-9]*$ || ! $design =~ ^[1-9][0-9]*$ ]]; then
+            _syscheck_row warn Health "could not be read"
+            continue
+        fi
+        health=$(( full * 100 / design ))
         if (( health < 80 )); then
             _syscheck_row warn "Health" "$health% of design capacity"
         else
@@ -260,27 +393,9 @@ syscheck() {
         _syscheck_row ok "Kernel" "running latest installed"
     fi
 
-    if [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == yes ]]; then
-        _syscheck_row ok "Clock" "synced"
-    else
-        _syscheck_row warn "Clock" "not synced"
-    fi
-
-    count=$(find /etc -xdev -name '*.pacnew' 2>/dev/null | wc -l)
-    if (( count > 0 )); then
-        _syscheck_row warn "Pacnew" "$count file(s) in /etc, review with pacdiff"
-    else
-        _syscheck_row ok "Pacnew" "none in /etc"
-    fi
-
-    if ! errs=$(journalctl -b -p err -q --no-pager 2>/dev/null); then
-        _syscheck_row warn "Journal" "could not be read"
-    elif [[ -n "$errs" ]]; then
-        count=$(wc -l <<< "$errs")
-        _syscheck_row warn "Journal" "$count error(s) this boot (journalctl -b -p err)"
-    else
-        _syscheck_row ok "Journal" "no errors this boot"
-    fi
+    _syscheck_clock
+    _syscheck_pacnew
+    _syscheck_journal "$@"
 
     printfc "$NORD_POLAR_4" "\n──────────────────────────────────────────────"
     if (( bad == 0 && warn == 0 )); then
