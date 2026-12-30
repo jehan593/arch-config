@@ -38,18 +38,29 @@ bash ~/arch-config/reset.sh
    for links still pointing to the managed source. Older timestamped backups
    are recognized, with the latest used when no fixed backup exists.
 3. Symlinks everything under `tools/` into `/usr/local/bin`.
-4. Installs `yay` and enables the Chaotic-AUR repo if not already present.
+4. Installs `yay` and enables Chaotic-AUR if absent. Adding the repository
+   runs a full `pacman -Syu` upgrade, which may take time and ask for confirmation.
+   If it fails, setup stops and retries the upgrade before installing more
+   packages on the next run. Reset removes only the intact managed section
+   and the keyring or mirrorlist packages setup added.
 5. Installs the package list in `helpers/pkg-list.sh` plus theme packages.
 6. Configures sudo password feedback and passwordless `updatedb`. Disables an enabled pkgstats timer and restores it on reset.
-   Enables `Color`/`ILoveCandy` in `pacman.conf`.
+   Enables `Color`/`ILoveCandy` in `pacman.conf`. Reset removes only matching
+   marked sudoers rules and Pacman display settings. Older unmarked
+   installations and edited rules stay in place.
 7. Clones every repo in `helpers/repo-list.sh` into `$HOME` (currently the
    [wallpapers repo](https://github.com/jehan593/my-wallpapers) →
    `~/Pictures/my-wallpapers`, plus several browser-extension repos →
    `~/browser-extensions`).
 8. Installs the Nord GTK/icon/cursor theme and applies it via `gsettings`.
+    Setup records changed desktop preferences under
+    `~/.config/arch-config-files/theme/`. Reset restores the original value
+    or resumes following the default if the preference was unset. It keeps
+    later edits and skips preferences without a record.
     Qt 5 and Qt 6 use the upstream Nordic Kvantum theme. Setup verifies missing files from a pinned upstream revision and records original qt5ct, qt6ct and Kvantum settings once. Reset preserves later edits.
 
-Setup and reset continue independent steps after failures, summarize errors and
+A failed Chaotic-AUR setup or full upgrade stops installation. For other
+errors, the scripts continue independent steps, summarize failures and
 exit with status 1 if anything failed. You can rerun setup after fixing the errors.
 
 Reset leaves the arch-config checkout intact. Before offering to remove a clone,
@@ -104,10 +115,22 @@ place. Apply overwrites the entire target file and revert deletes it, including 
 
 | ID | Effect |
 |---|---|
-| 08 | Chrome policies including Talk to Type and Tab Compare off, Nord and uBlock Origin Lite pinned by default with Complete filtering |
-| 09 | Brave privacy policies including Leo and local AI off, and Nord |
+| 03 | GRUB Nord theme, indefinite menu timeout, OS prober and a TTY boot entry |
+| 08 | Chrome preloading, online spell checking, Talk to Type and Tab Compare off. Nord and uBlock Origin Lite pinned by default with Complete filtering |
+| 09 | Brave privacy policies including VPN, Leo and local AI off, and Nord |
 | 10 | Firefox policies, Nord and uBlock Origin. **Every startup clears custom trusted sites. Reverting cannot recover them.** |
 | 11 | VS Code manual updates, telemetry and feedback off. Extension updates remain configurable. |
+
+Disabling Chrome preloading reduces speculative requests and may slow navigation.
+Local spell checking remains available without cloud-assisted suggestions.
+To restore the browser defaults for these two settings, remove
+`NetworkPredictionOptions` and `SpellCheckServiceEnabled` from the Chrome
+policy template and reapply `twk 08`. Use `twk -r 08 09` to remove both policy files.
+
+GRUB status compares the managed settings, executable custom entry script,
+theme assets and generated menu against the expected configuration.
+It cannot verify which configuration the firmware will boot. Use `twk -r 03`
+to remove the managed GRUB changes.
 
 Status reflects local configuration. Partial means an older, modified or
 incomplete configuration. The picker and `twk --list` show missing or changed
@@ -137,9 +160,15 @@ Keep these private. They may contain WireGuard keys and WARP credentials.
 A failed backup or service teardown leaves the affected configuration in
 place. Reset leaves unrelated files and WireProxy units alone.
 
-WGM checks for matching copies in `/etc/wireguard` before profile removal
-and reset. It disables even stopped wg-quick instances with matching configs
-and leaves differing copies alone.
+WGM rejects conflicting files and symlinks in `/etc/wireguard`. It checks
+that the selected WireGuard interface and its wg-quick service are active.
+This does not verify a peer handshake or internet access. Disconnect requires
+a single interface, an active service and an exact copy of the saved profile.
+Profile removal and reset also disable stopped instances with matching files.
+
+WGM converts DNS addresses to `resolvectl` hooks only when systemd-resolved
+is available. Otherwise, or with mixed search domains, it keeps the original
+DNS directives. Native wg-quick DNS handling may require `resolvconf`.
 
 ## Shell environment (`home/.bashrc`)
 
@@ -154,11 +183,11 @@ missing.
 | `upp` | Upgrade all packages (system + AUR) |
 | `upc` | Pull the latest arch-config from git |
 | `upf` | Validate Betterfox and update registered Firefox profiles with local overrides |
-| `uprep` | Pull updates for all cloned repos (stashes local changes) |
+| `uprep` | Rebase cloned repos with automatic stashing. Both `cup` and `uprep` show Git diagnostics for failed checks |
 | `upall` | Runs all four independent updates and reports failed steps at the end |
-| `up-mirrors` | Refresh pacman mirrors with reflector |
-| `inst` / `inst -refresh` | fzf package installer (Pacman + AUR) |
-| `uinst` | fzf package remover, flags explicitly-installed packages |
+| `up-mirrors` | Validate Reflector output, back up the current list to `/etc/pacman.d/mirrorlist.bak` and restore it if `pacman -Syyu` fails. Package changes are not rolled back |
+| `inst` / `inst -refresh` | fzf package installer (Pacman + AUR). Failed refreshes preserve the previous cache |
+| `uinst` | fzf package remover. `*` marks explicitly installed packages |
 | `cleanup` | Clears pacman/AUR caches, trash, and stale temp files |
 | `cons-mode {on,off}` | Toggle ThinkPad/IdeaPad battery conservation mode |
 | `trash <path>...` | Freedesktop-Trash-compatible delete |
@@ -204,6 +233,8 @@ bash tests/reliability.sh
 bash tests/installer.sh
 ```
 
+Regression tests cover package selection and exit codes, failed cache updates,
+mirror recovery, tunnel conflicts and DNS, GRUB drift and browser policies.
 The installer test uses Bubblewrap to isolate the filesystem and network.
 It substitutes test commands for privilege escalation, package installation,
 system services and desktop settings. The other tests use temporary directories

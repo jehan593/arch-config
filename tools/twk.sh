@@ -959,7 +959,7 @@ _twk_registry() {
 05|OVD loopback|OpenSnitch outbound rules for Open Video Downloader and bundled helpers
 06|Firefox loopback|OpenSnitch outbound rules for Firefox
 07|Mullvad Browser loopback|OpenSnitch outbound rules for Mullvad Browser
-08|Chrome policies|Restrict AI including Talk to Type and Tab Compare, limit reporting, install Nord and pin uBlock Origin Lite with Complete filtering
+08|Chrome policies|Disable preloading, online spell checking, Talk to Type and Tab Compare, limit AI and reporting, install Nord and pin uBlock Origin Lite with Complete filtering
 09|Brave policies|Restrict Leo, local AI, reporting, Rewards and bundled services, install Nord
 10|Firefox policies|Install Nord and uBlock Origin, reset trusted sites on every startup and limit telemetry
 11|VS Code policies|Manual app updates, telemetry and feedback off, extension updates unchanged

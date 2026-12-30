@@ -17,6 +17,135 @@ source helpers/printer.sh
 source helpers/colors-standard.sh
 source helpers/colors-nord.sh
 
+# Exercise the real pickers with a scripted selection and no package changes.
+(
+    source <(sed -n '/^_refresh_pkg_list() (/,/^)/p; /^inst() {/,/^}/p; /^_pkg_list() {/,/^}/p; /^uinst() {/,/^}/p; /^_update_mirrors() (/,/^)/p' home/.bashrc)
+    _record_history() { :; }
+    sudo() { "$@"; }
+    fzf() { cat > "$tmp/options"; head -n1 "$tmp/options"; }
+    pacman() {
+        case $1 in
+            -Sl) printf 'core a 2 [installed: 1]\ncore b 1 [installed]\nextra c 1\n' ;;
+            -Qeq) if [[ $explicit == yes ]]; then printf 'a\nd\n'; fi ;;
+            -Qm) echo 'd 1' ;;
+            -Rns) echo "$*" > "$tmp/removed"; return 7 ;;
+            -Syyu) [[ $sync == yes ]] ;;
+            *) return 1 ;;
+        esac
+    }
+    yay() {
+        case $1 in
+            -Sl) printf '%s' "$listing"; return "$refresh_rc" ;;
+            -S) echo "$*" > "$tmp/installed"; return 6 ;;
+            *) return 1 ;;
+        esac
+    }
+    explicit=yes
+    [[ $(_pkg_list) == $'* core/a\n  core/b\n* aur/d' ]]
+    explicit=no
+    [[ $(_pkg_list) == $'  core/a\n  core/b\n  aur/d' ]]
+    explicit=yes refresh_rc=0 listing='core a 1'
+    for arg in direct ''; do
+        rc=0
+        inst ${arg:+"$arg"} || rc=$?
+        [[ $rc == 6 ]]
+        rc=0
+        uinst ${arg:+"$arg"} || rc=$?
+        [[ $rc == 7 ]]
+        if [[ -n $arg ]]; then
+            [[ $(< "$tmp/installed") == '-S direct' && $(< "$tmp/removed") == '-Rns direct' ]]
+        else
+            [[ $(< "$tmp/installed") == '-S --noconfirm a' && $(< "$tmp/removed") == '-Rns a' ]]
+        fi
+    done
+    cache="$HOME/.config/arch-config-files/inst/pkg-list.cache"
+    [[ $(< "$cache") == core/a ]]
+    refresh_rc=1
+    listing='aur partial 1'
+    if inst -refresh; then exit 1; fi
+    [[ $(< "$cache") == core/a ]]
+    refresh_rc=0
+    for listing in '' 'malformed'; do
+        if inst -refresh; then exit 1; fi
+        [[ $(< "$cache") == core/a ]]
+    done
+    mirrors="$tmp/mirrorlist"
+    echo original > "$mirrors"
+    reflector() { echo "$output" > "${!#}"; return "$reflector_rc"; }
+    output='Server = https://example.org/$repo/os/$arch'
+    sync=yes reflector_rc=1
+    if _update_mirrors "$mirrors"; then exit 1; fi
+    reflector_rc=0
+    if output='# no servers' _update_mirrors "$mirrors"; then exit 1; fi
+    [[ $(< "$mirrors") == original ]]
+    if sync=no _update_mirrors "$mirrors"; then exit 1; fi
+    [[ $(< "$mirrors") == original ]]
+    _update_mirrors "$mirrors"
+    [[ $(< "$mirrors") == "$output" && $(< "$mirrors.bak") == original ]]
+) >/dev/null
+
+# Use disposable profiles and fake service state, never the real WGM entry point.
+(
+    source <(sed -n '/^_ensure_dirs() {/,/^}/p; /^wgm_on() {/,/^}/p; /^wgm_off() {/,/^}/p' tools/wgm.sh)
+    _wgm_set_paths "$tmp/wgm"
+    WG_DIR="$tmp/etc-wg"
+    mkdir -p "$WG_DIR" "$CONFIGS_DIR"
+    profile="$CONFIGS_DIR/demo.conf"
+    dest="$WG_DIR/demo.conf"
+    _pick_config() { echo "demo|$CONFIGS_DIR/demo.conf|0"; }
+    wg() { echo "$interfaces"; }
+    sleep() { :; }
+    journalctl() { echo timeout; }
+    systemctl() {
+        case $1 in
+            is-active) [[ $unit_active == yes ]] ;;
+            enable) interfaces=$activation; unit_active=yes ;;
+            disable) interfaces=''; unit_active=no ;;
+            reset-failed) : ;;
+            *) return 1 ;;
+        esac
+    }
+    resolvectl() { :; }
+    _wgm_resolved_ensure() { [[ $resolver == yes ]]; }
+    resolver=no
+    printf '[Interface]\nDNS = 1.1.1.1, ::1\nPostUp = custom\n' > "$profile"
+    cp "$profile" "$tmp/original"
+    if _wgm_dns_to_resolved "$profile"; then exit 1; fi
+    cmp "$profile" "$tmp/original"
+    resolver=yes
+    echo 'DNS = example.com' >> "$profile"
+    if _wgm_dns_to_resolved "$profile"; then exit 1; fi
+    grep -q 'DNS = example.com' "$profile"
+    cp "$tmp/original" "$profile"
+    _wgm_dns_to_resolved "$profile"
+    grep -q '^PostUp = resolvectl dns %i 1.1.1.1 ::1;' "$profile"
+    grep -qx 'PostUp = custom' "$profile"
+    interfaces='' unit_active=no activation=demo
+    echo unrelated > "$dest"
+    if wgm_on; then exit 1; fi
+    interfaces=demo unit_active=yes
+    if wgm_off; then exit 1; fi
+    [[ $interfaces == demo && $(< "$dest") == unrelated ]]
+    rm "$dest"
+    interfaces='' unit_active=no activation=demo2
+    ln -s "$profile" "$dest"
+    if wgm_on; then exit 1; fi
+    [[ -L $dest && $unit_active == no ]]
+    rm "$dest"
+    if wgm_on; then exit 1; fi
+    [[ ! -e $dest && $unit_active == no ]]
+    activation=demo
+    wgm_on
+    [[ $(stat -c %a "$dest") == 600 ]]
+    interfaces='demo other'
+    if wgm_off; then exit 1; fi
+    interfaces=demo unit_active=no
+    if wgm_off; then exit 1; fi
+    unit_active=yes
+    wgm_off
+    [[ ! -e $dest && -f $profile && -z $interfaces ]]
+) >/dev/null
+
 # Real local clones, no GitHub or credentials.
 origin="$tmp/origin"
 repo="$tmp/clone"
@@ -118,12 +247,19 @@ checkupdates() { echo "demo 1 -> 2"; }
 pacman() { echo "extra demo"; }
 _print_pkg_updates "$tmp" > "$tmp/log"
 [[ $PKG_UPDATE_COUNT == 1 ]]
+# A local branch with no upstream should include Git's reason.
+git -C "$repo" branch --unset-upstream
+diagnostic=$(LC_ALL=C _git_behind_status "$repo" clone)
+[[ $diagnostic == 'clone|upstream check failed: '*upstream* ]]
 CLONE_REPOS=("$tmp/clone|$tmp")
-git() { return 1; }
+git() { echo "fatal: network unreachable https://user:secret@example.org/x" >&2; return 1; }
 if uprep > "$tmp/log"; then exit 1; fi
+grep -q "fetch failed: fatal: network unreachable" "$tmp/log"
+if grep -q secret "$tmp/log"; then exit 1; fi
 if grep -q "All repos up to date" "$tmp/log"; then exit 1; fi
 python3() { echo "error|offline"; return 1; }
 if cup > "$tmp/log"; then exit 1; fi
+grep -q 'network unreachable' "$tmp/log"
 grep -q 'offline' "$tmp/log"
 upp() { return 1; }
 upf() { return 1; }

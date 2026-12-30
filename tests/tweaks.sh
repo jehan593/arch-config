@@ -8,6 +8,53 @@ python3 - "$HOME" <<'PY'
 from pathlib import Path
 import runpy, sys, json
 root = Path(sys.argv[1])
+grub = runpy.run_path("helpers/grub-tweak.py")
+status = grub["status"]
+defaults, custom, cfg = root / "defaults", root / "40_custom", root / "grub.cfg"
+status.__globals__.update(DEFAULTS=defaults, CUSTOM=custom)
+source, theme = root / "nord", root / "themes/arch-config-nord"
+source.mkdir()
+(source / "theme.txt").write_text("nord")
+assert status(cfg, source) == "unapplied"
+theme.mkdir(parents=True)
+(theme / "theme.txt").write_text("nord")
+(theme / ".arch-config-managed").write_text("arch-config\n")
+block = grub["replace_block"]
+defaults.write_text(block("", "grub-settings", grub["theme_settings"](theme)))
+generated = """set timeout=-1
+set timeout_style=menu
+set theme=($root)/grub/themes/arch-config-nord/theme.txt
+### BEGIN /etc/grub.d/10_linux ###
+menuentry 'Linux' {
+    linux /vmlinuz root=/dev/test
+}
+### END /etc/grub.d/10_linux ###
+"""
+entry = block("", "grub-tty", grub["tty_entry"](generated))
+custom.write_text(grub["HEADER"] + entry)
+custom.chmod(0o755)
+cfg.write_text(generated + entry)
+assert status(cfg, source) == "applied"
+for path, old, new, reason in (
+    (defaults, "=-1", "=5", "GRUB settings"),
+    (custom, "multi-user", "graphical", "TTY entry"),
+    (cfg, "multi-user", "graphical", "generated TTY"),
+    (cfg, "=-1", "=1", "timeout"),
+    (theme / "theme.txt", "nord", "edited", "theme.txt"),
+):
+    original = path.read_text()
+    path.write_text(original.replace(old, new))
+    assert reason in status(cfg, source)
+    path.write_text(original)
+original = defaults.read_text()
+defaults.write_text(original + "GRUB_TIMEOUT=5\n")
+assert "later assignment to GRUB_TIMEOUT" in status(cfg, source)
+defaults.write_text(original)
+custom.chmod(0o644)
+assert "disabled" in status(cfg, source)
+cfg.unlink()
+assert "missing grub.cfg" in status(cfg, source)
+
 module = runpy.run_path("helpers/tweak-files.py")
 manage = module["manage"]
 for key in module["POLICIES"]:
@@ -20,7 +67,9 @@ for key in module["POLICIES"]:
     data = json.loads(original)
     if key == "08":
         assert "GenAiDefaultSettings" not in data
-        assert data["AIModeSettings"] == data["GeminiSettings"] == 1
+        assert data["AIModeSettings"] == 1 and "GeminiSettings" not in data
+        assert data["NetworkPredictionOptions"] == 2
+        assert data["SpellCheckServiceEnabled"] is False
         assert data["HelpMeWriteSettings"] == data["DevToolsGenAiSettings"] == 2
         assert data["SearchContentSharingSettings"] == 1
         ext = "ddkjiahejlhfcafbddmgiahcphecmpfh"
@@ -29,6 +78,7 @@ for key in module["POLICIES"]:
         assert data["VoiceTypingSettings"] == data["TabCompareSettings"] == 2
     if key == "09":
         assert data["BraveLocalAIEnabled"] is False
+        assert data["BraveVPNDisabled"] is True
     if key == "10":
         ubo = data["policies"]["3rdparty"]["Extensions"]["uBlock0@raymondhill.net"]
         assert ubo["toOverwrite"]["trustedSiteDirectives"] == ["chrome-extension-scheme", "moz-extension-scheme"]

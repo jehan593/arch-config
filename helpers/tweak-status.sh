@@ -24,10 +24,8 @@ _twk_status() {
     case "$id" in
         01|02) echo action; return ;;
         03)
-            [[ -r /etc/default/grub && -r /etc/grub.d/40_custom ]] || { echo unknown; return; }
-            grep -q '^# BEGIN arch-config twk grub-settings$' /etc/default/grub || issues+=("missing GRUB settings")
-            grep -q '^# BEGIN arch-config twk grub-tty$' /etc/grub.d/40_custom || issues+=("missing TTY entry")
-            if (( ${#issues[@]} == 2 )); then echo unapplied; return; fi
+            python3 "$TWEAKS_DIR/helpers/grub-tweak.py" status "$TWK_GRUB_CFG" "$TWK_GRUB_THEME_SRC" || echo unknown
+            return
             ;;
         04|05|06|07)
             _twk_rule_target "$id"

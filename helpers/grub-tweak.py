@@ -56,6 +56,70 @@ def tty_entry(config):
     raise ValueError("No supported local Linux boot entry found")
 
 
+def theme_settings(theme):
+    return "\n".join([
+        "GRUB_THEME=" + shlex.quote(str(theme / "theme.txt")),
+        "GRUB_TIMEOUT=-1", "GRUB_TIMEOUT_STYLE=menu", "GRUB_DISABLE_OS_PROBER=false",
+    ])
+
+
+def status(cfg, source):
+    theme = cfg.parent / "themes" / "arch-config-nord"
+    marker = theme / ".arch-config-managed"
+
+    def read(path):
+        try:
+            return path.read_text()
+        except FileNotFoundError:
+            return ""
+
+    try:
+        defaults, custom, config = map(read, (DEFAULTS, CUSTOM, cfg))
+        if ("arch-config twk grub-" not in defaults + custom + config
+                and not read(marker) and "arch-config-nord/theme.txt" not in config):
+            return "unapplied"
+        issues = []
+        if replace_block(defaults, "grub-settings", theme_settings(theme)) != defaults:
+            issues.append("missing or changed GRUB settings")
+        else:
+            tail = defaults.partition("# END arch-config twk grub-settings")[2]
+            for setting in theme_settings(theme).splitlines():
+                key = setting.partition("=")[0]
+                if re.search(rf"(?m)^\s*(?:export\s+)?{key}=", tail):
+                    issues.append(f"later assignment to {key}")
+        if not os.access(CUSTOM, os.X_OK):
+            issues.append("missing or disabled 40_custom")
+        if theme.is_symlink() or read(marker) != "arch-config\n":
+            issues.append("missing theme marker")
+        if not (source / "theme.txt").is_file():
+            return "unknown"
+        for path in source.rglob("*"):
+            if path.is_file():
+                actual = theme / path.relative_to(source)
+                if actual.is_symlink() or not actual.is_file() or actual.read_bytes() != path.read_bytes():
+                    issues.append(f"missing or changed {path.name}")
+                    break
+        if not config:
+            issues.append("missing grub.cfg")
+        else:
+            if not re.search(r"(?m)^\s*set theme=.*?/themes/arch-config-nord/theme\.txt\s*$", config):
+                issues.append("generated theme missing")
+            timeouts = re.findall(r"(?m)^\s*set timeout=(\S+)", config)
+            if (not re.search(r"(?m)^\s*set timeout_style=menu\s*$", config)
+                    or set(timeouts) != {"-1"}):
+                issues.append("generated timeout changed")
+            entry = tty_entry(config)
+            if replace_block(custom, "grub-tty", entry) != custom:
+                issues.append("missing or changed TTY entry")
+            if replace_block(config, "grub-tty", entry) != config:
+                issues.append("stale generated TTY entry")
+        return "partial|" + ", ".join(issues) if issues else "applied"
+    except OSError:
+        return "unknown"
+    except ValueError as error:
+        return f"partial|{error}"
+
+
 def manage(mode, cfg, source):
     if not cfg.is_absolute() or not cfg.is_file() or not DEFAULTS.is_file():
         raise ValueError("Expected an existing GRUB config and /etc/default/grub. Set TWK_GRUB_CFG to the active grub.cfg path.")
@@ -69,11 +133,7 @@ def manage(mode, cfg, source):
     custom = CUSTOM.read_text() if had_custom else ""
     if had_custom and not os.access(CUSTOM, os.X_OK) and apply:
         raise ValueError("40_custom is disabled. Enable it before adding a TTY entry.")
-    settings = "\n".join([
-        "GRUB_THEME=" + shlex.quote(str(theme / "theme.txt")),
-        "GRUB_TIMEOUT=-1", "GRUB_TIMEOUT_STYLE=menu", "GRUB_DISABLE_OS_PROBER=false",
-    ])
-    defaults = replace_block(original, "grub-settings", settings if apply else "")
+    defaults = replace_block(original, "grub-settings", theme_settings(theme) if apply else "")
     if not apply and "# BEGIN arch-config twk grub-settings" not in original:
         print("No managed settings found. Earlier GRUB values cannot be recovered automatically.")
     owned = marker.is_file() and not theme.is_symlink() and marker.read_text() == "arch-config\n"
@@ -123,6 +183,10 @@ def manage(mode, cfg, source):
 
 if __name__ == "__main__":
     try:
-        manage(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]))
+        mode, cfg, source = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+        if mode == "status":
+            print(status(cfg, source))
+        else:
+            manage(mode, cfg, source)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(f"GRUB tweak failed: {error}")

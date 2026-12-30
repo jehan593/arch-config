@@ -394,15 +394,19 @@ _git_behind_status() {
         printf '%s|missing\n' "$label"
         return 0
     fi
-    if ! git -C "$repo_path" fetch --quiet &>/dev/null; then
-        printf '%s|fetchfail\n' "$label"
+    local error stage
+    if ! error=$(git -C "$repo_path" fetch --quiet 2>&1); then
+        stage="fetch"
+    elif ! behind=$(git -C "$repo_path" rev-list --count 'HEAD..@{u}' 2>&1); then
+        stage="upstream check"
+        error=$behind
+    else
+        printf '%s|%s\n' "$label" "$behind"
         return 0
     fi
-    if ! behind=$(git -C "$repo_path" rev-list --count 'HEAD..@{u}' 2>/dev/null); then
-        printf '%s|noupstream\n' "$label"
-        return 0
-    fi
-    printf '%s|%s\n' "$label" "$behind"
+    # One result per line. Strip URL credentials from Git's diagnostic.
+    error=$(sed -E 's#(://)[^/[:space:]]+@#\1***@#g' <<< "$error")
+    printf '%s|%s failed: %s\n' "$label" "$stage" "${error//$'\n'/ }"
 }
 
 _print_pkg_updates() {
@@ -530,11 +534,7 @@ cup() {
         local se ev esl
         for sl in "${st_err[@]}"; do
             IFS='|' read -r se ev <<< "$sl"
-            case "$ev" in
-                missing)     printfc "$NORD_YELLOW" "%s not found" "$se" ;;
-                noupstream)  printfc "$NORD_YELLOW" "%s has no upstream branch" "$se" ;;
-                fetchfail)   printfc "$NORD_RED" "%s fetch failed" "$se" ;;
-            esac
+            printfc "$NORD_RED" "%s: %s" "$se" "$ev"
         done
     elif (( s_total == 0 )); then
         printfc "$NORD_GREEN" "Up to date"
@@ -551,11 +551,7 @@ cup() {
         fi
     else
         failed=1
-        case "$s_val" in
-            missing)     printfc "$NORD_YELLOW" "%s not found" "$s_label" ;;
-            noupstream)  printfc "$NORD_YELLOW" "%s has no upstream branch" "$s_label" ;;
-            fetchfail)   printfc "$NORD_RED" "%s fetch failed" "$s_label" ;;
-        esac
+        printfc "$NORD_RED" "%s: %s" "$s_label" "$s_val"
     fi
     rm -rf "$tmpd"
     return "$failed"
@@ -566,27 +562,33 @@ _record_history() {
     history -a
 }
 
+_refresh_pkg_list() (
+    set -o pipefail
+    local cache=$1 stage
+    mkdir -p "${cache%/*}" || return 1
+    stage=$(mktemp "$cache.XXXXXXXX") || return 1
+    trap 'rm -f -- "$stage"' EXIT
+    yay -Sl --color never | awk '
+        NF < 2 || $1 !~ /^[[:alnum:]_.+-]+$/ || $2 !~ /^[[:alnum:]@_+.-]+$/ {exit 1}
+        {print $1 "/" $2}
+    ' > "$stage" && [[ -s $stage ]] && mv -fT -- "$stage" "$cache"
+)
+
 inst() {
-    if [[ "$1" == "-refresh" ]]; then
-        printfc "$NORD_YELLOW" "Refreshing package list..."
-        mkdir -p "$HOME/.config/arch-config-files/inst"
-        yay -Sl 2>/dev/null | awk '{print $1"/"$2}' > "$HOME/.config/arch-config-files/inst/pkg-list.cache"
-        printfc "$NORD_GREEN" "Package list updated"
-        inst
-        return 0
-    fi
-    if [[ $# -gt 0 ]]; then
+    if (( $# )) && [[ $1 != -refresh ]]; then
         printfc "$NORD_BLUE" "\n>Installing"
-        yay -S "$@"
         _record_history "yay -S $*"
+        yay -S "$@"
     else
         local cache="$HOME/.config/arch-config-files/inst/pkg-list.cache"
-        if [[ ! -f "$cache" ]] || [[ -n $(find "$cache" -mmin +10080 2>/dev/null) ]]; then
+        if [[ ${1:-} == -refresh || ! -s $cache || -n $(find "$cache" -mmin +10080 2>/dev/null) ]]; then
             printfc "$NORD_YELLOW" "Refreshing package list..."
-            mkdir -p "$HOME/.config/arch-config-files/inst"
-            yay -Sl 2>/dev/null | awk '{print $1"/"$2}' > "$cache"
+            if ! _refresh_pkg_list "$cache"; then
+                printfc "$NORD_RED" "Failed to refresh package list. Previous cache left untouched."
+                return 1
+            fi
+            printfc "$NORD_GREEN" "Package list updated"
         fi
-        [[ ! -s "$cache" ]] && return 1
         local selected
         selected=$(cat "$cache" | fzf --multi \
             --preview-window=right:60%:hidden \
@@ -604,41 +606,43 @@ inst() {
                 awk "/^(Votes|Popularity)/ { stats = stats \"$NORD_YELLOW\" \$0 \"$RST\n\" } !/^(Votes|Popularity)/ { body = body \$0 \"\n\" } END { printf \"%s%s\", stats, body }" "$cache" 2>/dev/null
             ')
         [[ -z "$selected" ]] && return 0
-        local pkgs
-        pkgs=$(echo "$selected" | awk -F/ '{print $2}' | paste -sd' ')
-        _record_history "yay -S ${pkgs}"
-        yay -S --noconfirm $pkgs
+        local -a pkgs
+        mapfile -t pkgs <<< "$selected"
+        pkgs=("${pkgs[@]#*/}")
+        _record_history "yay -S ${pkgs[*]}"
+        yay -S --noconfirm "${pkgs[@]}"
     fi
 }
 
 _pkg_list() {
     local listing
     listing=$({
-        pacman -Sl 2>/dev/null | awk '/\[installed\]/ { print $1 "/" $2 }' | sort -s -t/ -k1,1
+        LC_ALL=C pacman -Sl 2>/dev/null | awk '/\[installed(:|\])/ { print $1 "/" $2 }' | sort -s -t/ -k1,1
         pacman -Qm | awk '{print "aur/"$1}'
     })
-    awk 'NR == FNR { explicit[$0] = 1; next }
-        { pkg = $0; sub(/^[^\/]*\//, "", pkg); print (pkg in explicit ? "  " : "* ") $0 }' \
+    awk 'FILENAME == ARGV[1] { explicit[$0] = 1; next }
+        { pkg = $0; sub(/^[^\/]*\//, "", pkg); print (pkg in explicit ? "* " : "  ") $0 }' \
         <(pacman -Qeq) - <<< "$listing"
 }
 
 uinst() {
     if [[ $# -gt 0 ]]; then
         printfc "$NORD_BLUE" "\n>Uninstalling"
-        sudo pacman -Rns "$@"
         _record_history "sudo pacman -Rns $*"
+        sudo pacman -Rns "$@"
     else
         local selected
         selected=$(_pkg_list | fzf --multi \
             --preview-window=right:50%:hidden \
             --bind=ctrl-a:toggle-all \
-            --header "Initially Installed (*: Explicit) | CTRL-P: Preview | CTRL-A: toggle all" \
+            --header "Installed (*: Explicit) | CTRL-P: Preview | CTRL-A: toggle all" \
             --preview 'echo {} | awk -F/ "{print \$2}" | xargs yay -Qi 2>/dev/null | awk "/^(Install Date|Installed Size)/ { stats = stats \"$NORD_RED\" \$0 \"$RST\n\" } !/^(Install Date|Installed Size)/ { body = body \$0 \"\n\" } END { printf \"%s%s\", stats, body }"')
         [[ -z "$selected" ]] && return 0
-        local pkgs
-        pkgs=$(echo "$selected" | awk '{print $NF}' | awk -F/ '{print $2}' | paste -sd' ')
-        _record_history "sudo pacman -Rns ${pkgs}"
-        sudo pacman -Rns $pkgs
+        local -a pkgs
+        mapfile -t pkgs <<< "$selected"
+        pkgs=("${pkgs[@]#*/}")
+        _record_history "sudo pacman -Rns ${pkgs[*]}"
+        sudo pacman -Rns "${pkgs[@]}"
     fi
 }
 
@@ -758,15 +762,30 @@ upp() {
     fi
 }
 
-up-mirrors() {
-    printfc "$NORD_BLUE" "\n>Mirror Update"
-    if sudo reflector --latest 20 --protocol https --sort rate --save /etc/pacman.d/mirrorlist; then
-        printfc "$NORD_GREEN" "Mirrors updated"
-        sudo pacman -Syyu || { printfc "$NORD_RED" "Failed to sync or upgrade packages"; return 1; }
-    else
-        printfc "$NORD_RED" "Failed to update mirrors"
+_update_mirrors() (
+    local list=$1 stage backup="$1.bak"
+    stage=$(sudo mktemp "$list.XXXXXXXX") || return 1
+    trap 'sudo rm -f -- "$stage"' EXIT
+    if ! sudo reflector --latest 20 --protocol https --sort rate --save "$stage" ||
+        ! sudo grep -Eq '^[[:space:]]*Server[[:space:]]*=[[:space:]]*https://[^[:space:]]+' "$stage" ||
+        ! sudo chmod 644 "$stage" ||
+        ! sudo cp -aT --remove-destination "$list" "$backup" ||
+        ! sudo mv -fT "$stage" "$list"; then
+        printfc "$NORD_RED" "Mirror update failed. Original list kept."
         return 1
     fi
+    if ! sudo pacman -Syyu; then
+        printfc "$NORD_RED" "Package sync or upgrade failed. Restoring %s" "$backup"
+        sudo cp -aT "$backup" "$stage" && sudo mv -fT "$stage" "$list" ||
+            printfc "$NORD_RED" "Restore failed. Backup retained at %s" "$backup"
+        return 1
+    fi
+    printfc "$NORD_GREEN" "Mirrors updated. Previous list saved to %s" "$backup"
+)
+
+up-mirrors() {
+    printfc "$NORD_BLUE" "\n>Mirror Update"
+    _update_mirrors /etc/pacman.d/mirrorlist
 }
 
 open() {

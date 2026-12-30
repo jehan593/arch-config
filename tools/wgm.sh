@@ -35,7 +35,7 @@ _get_all_configs() {
     local f base
     while IFS= read -r f; do
         base=$(basename "$f" .conf)
-        [[ "$base" == "warp" ]] && continue
+        _wgm_valid_name "$base" && [[ $base != warp ]] || continue
         echo "${base}|${f}|0"
     done < <(find "$CONFIGS_DIR" -maxdepth 1 -name '*.conf' 2>/dev/null | sort)
 }
@@ -54,6 +54,18 @@ _pick_config() {
     [[ -z "$selected" ]] && return 1
 
     awk -F'|' -v n="$selected" '$1==n { print; exit }' <<< "$list"
+}
+
+_wgm_prepare_dns() {
+    local rc=0
+    _wgm_dns_to_resolved "$1" || rc=$?
+    if (( rc == 0 )); then
+        printfc "$NORD_GREEN" "Configured tunnel DNS with systemd-resolved"
+        _wgm_resolved_is_stub_resolver ||
+            printfc "$NORD_YELLOW" "Check /etc/resolv.conf. DNS may bypass the tunnel."
+    elif (( rc != 2 )); then
+        printfc "$NORD_YELLOW" "Kept the original DNS directives. wg-quick may require resolvconf."
+    fi
 }
 
 _warp_generate() {
@@ -85,16 +97,13 @@ _warp_generate() {
         popd &>/dev/null; return 1
     fi
 
-    mv "$WARP_DIR/wgcf-profile.conf" "$WARP_CONF"
-    chmod 600 "$WARP_CONF"
-
-    if _wgm_dns_to_resolved "$WARP_CONF"; then
-        printfc "$NORD_GREEN" "DNS routed through systemd-resolved"
-        _wgm_resolved_is_stub_resolver || \
-            printfc "$NORD_YELLOW" "Note: /etc/resolv.conf does not use 127.0.0.53, DNS bypasses the tunnel"
-    else
-        printfc "$NORD_YELLOW" "systemd-resolved unavailable, DNS left untunneled"
+    if ! _wgm_copy_new "$WARP_DIR/wgcf-profile.conf" "$WARP_CONF"; then
+        popd &>/dev/null
+        return 1
     fi
+    rm -f "$WARP_DIR/wgcf-profile.conf"
+
+    _wgm_prepare_dns "$WARP_CONF"
 
     local endpoint_ip
     endpoint_ip=$(getent ahostsv4 engage.cloudflareclient.com | awk '{print $1}' | head -n1)
@@ -114,7 +123,7 @@ wgm_on() {
     _ensure_dirs
 
     local active
-    active=$(_get_active_tunnel)
+    active=$(wg show interfaces) || return 1
     if [[ -n "$active" ]]; then
         printfc "$NORD_RED" "%s is already connected" "$active"
         return 1
@@ -129,6 +138,12 @@ wgm_on() {
     local name path builtin
     IFS='|' read -r name path builtin <<< "$picked"
 
+    local expected="$CONFIGS_DIR/$name.conf"
+    [[ $name != warp ]] || expected=$WARP_CONF
+    if ! _wgm_valid_name "$name" || [[ $path != "$expected" || -L $path ]]; then
+        printfc "$NORD_RED" "Invalid profile: %s" "$name"
+        return 1
+    fi
     if [[ ! -f "$path" ]]; then
         if [[ "$builtin" == "1" && "$name" == "warp" ]]; then
             printfc "$NORD_YELLOW" "Warp config not found. Generating..."
@@ -141,53 +156,84 @@ wgm_on() {
 
     printfc "$NORD_BLUE" "\n>Connecting to %s" "$name"
 
-    mkdir -p "$WG_DIR"
-    if ! cp "$path" "$WG_DIR/$name.conf"; then
-        printfc "$NORD_RED" "Failed to copy config"
+    local dest="$WG_DIR/$name.conf" unit="wg-quick@$name.service" created=false
+    if systemctl is-active --quiet "$unit"; then
+        printfc "$NORD_RED" "Unit already active: %s" "$unit"
         return 1
     fi
-    chmod 600 "$WG_DIR/$name.conf"
-
-    if systemctl enable --now "wg-quick@$name" &>/dev/null; then
-        printfc "$NORD_GREEN" "Connected"
-        return 0
+    mkdir -p "$WG_DIR" || return 1
+    if [[ -e $dest || -L $dest ]]; then
+        if ! _wgm_matches "$path" "$dest"; then
+            printfc "$NORD_RED" "Refusing to replace conflicting config: %s" "$dest"
+            return 1
+        fi
+    elif ! _wgm_copy_new "$path" "$dest"; then
+        printfc "$NORD_RED" "Failed to install %s" "$dest"
+        return 1
+    else
+        created=true
     fi
 
-    printfc "$NORD_RED" "Connection failed"
+    if systemctl enable --now "$unit" && _wgm_wait_active "$name"; then
+        printfc "$NORD_GREEN" "Connected: %s" "$name"
+        return 0
+    fi
+    printfc "$NORD_RED" "Could not confirm activation of %s" "$name"
 
     local reason
     reason=$(journalctl -u "wg-quick@$name" --no-pager -o cat -n 30 2>/dev/null | grep -v '^\[#\]' | grep -v '^$' | tail -n 1)
     [[ -n "$reason" ]] && printfc "$NORD_SNOW_1" "%s" "$reason"
 
     # Left enabled, a failed unit retries at every boot.
-    systemctl disable "wg-quick@$name" &>/dev/null
+    if _wgm_matches "$path" "$dest" && systemctl disable --now "$unit"; then
+        if $created && _wgm_matches "$path" "$dest"; then
+            rm -- "$dest"
+        fi
+    else
+        printfc "$NORD_RED" "Check %s before retrying" "$unit"
+    fi
     systemctl reset-failed "wg-quick@$name" &>/dev/null
     return 1
 }
 
 wgm_off() {
     local active
-    active=$(_get_active_tunnel)
+    active=$(wg show interfaces) || return 1
 
     if [[ -z "$active" ]]; then
         printfc "$NORD_YELLOW" "No active connection"
         return
     fi
 
-    printfc "$NORD_BLUE" "\n>Disconnecting from %s" "$active"
-
-    if systemctl disable --now "wg-quick@$active"; then
-        printfc "$NORD_GREEN" "Disconnected"
-        rm -f "$WG_DIR/$active.conf"
-    else
-        printfc "$NORD_RED" "Disconnect failed"
+    local profile dest
+    if ! _wgm_valid_name "$active"; then
+        printfc "$NORD_RED" "Expected one active WireGuard interface. Leaving all interfaces untouched."
+        return 1
     fi
+    profile="$CONFIGS_DIR/$active.conf"
+    [[ $active != warp ]] || profile="$WARP_CONF"
+    dest="$WG_DIR/$active.conf"
+    if ! _wgm_matches "$profile" "$dest" || ! systemctl is-active --quiet "wg-quick@$active.service"; then
+        printfc "$NORD_RED" "No matching managed tunnel for %s. Leaving it untouched." "$active"
+        return 1
+    fi
+    printfc "$NORD_BLUE" "\n>Disconnecting from %s" "$active"
+    if ! systemctl disable --now "wg-quick@$active.service" ||
+        ! _wgm_matches "$profile" "$dest" || ! rm -- "$dest"; then
+        printfc "$NORD_RED" "Disconnect or cleanup failed for %s" "$active"
+        return 1
+    fi
+    printfc "$NORD_GREEN" "Disconnected"
 }
 
 wgm_add() {
     local name="$1" conf_path="$2"
     if [[ -z "$name" || -z "$conf_path" ]]; then
         printfc "$NORD_YELLOW" "Usage: wgm add <name> <path-to-conf>"
+        return 1
+    fi
+    if ! _wgm_valid_name "$name"; then
+        printfc "$NORD_RED" "Invalid WireGuard interface name: %s" "$name"
         return 1
     fi
     if [[ "$name" == "warp" ]]; then
@@ -209,26 +255,18 @@ wgm_add() {
         return 1
     fi
     printfc "$NORD_BLUE" "\n>Adding Profile"
-    if ! cp "$src" "$dest"; then
+    if ! _wgm_copy_new "$src" "$dest"; then
         printfc "$NORD_RED" "Failed to copy profile"
-        rm -f "$dest"
         return 1
     fi
-    chmod 600 "$dest"
-    if _wgm_dns_to_resolved "$dest"; then
-        printfc "$NORD_GREEN" "DNS routed through systemd-resolved"
-        _wgm_resolved_is_stub_resolver || \
-            printfc "$NORD_YELLOW" "Note: /etc/resolv.conf does not use 127.0.0.53, DNS bypasses the tunnel"
-    else
-        printfc "$NORD_YELLOW" "systemd-resolved unavailable, DNS left untunneled"
-    fi
+    _wgm_prepare_dns "$dest"
     printfc "$NORD_GREEN" "Profile added"
     printfc "$NORD_SNOW_1" "Path: %s" "$dest"
 }
 
 wgm_rm() {
     local active
-    active=$(_get_active_tunnel)
+    active=$(wg show interfaces) || return 1
     if [[ -n "$active" ]]; then
         printfc "$NORD_RED" "%s is active. Disconnect first." "$active"
         return 1
@@ -251,7 +289,7 @@ wgm_rm() {
     fi
 
     local target="$CONFIGS_DIR/$selected.conf"
-    if [[ ! -f "$target" ]]; then
+    if ! _wgm_valid_name "$selected" || [[ ! -f $target || -L $target ]]; then
         printfc "$NORD_RED" "Config not found: %s" "$target"
         return 1
     fi
@@ -272,13 +310,13 @@ wgm_rm() {
 wgm_ls() {
     local configs active
     configs=$(_get_all_configs)
-    active=$(_get_active_tunnel)
+    active=$(wg show interfaces) || return 1
 
     echo ""
     local name path builtin
     while IFS='|' read -r name path builtin; do
         [[ -z "$name" ]] && continue
-        if [[ "$name" == "$active" ]]; then
+        if [[ " $active " == *" $name "* ]]; then
             printfc "$NORD_YELLOW" "%s (active)" "$name"
         else
             printfc "$NORD_SNOW_1" "%s" "$name"
@@ -289,14 +327,14 @@ wgm_ls() {
 wgm_status() {
     local configs running
     configs=$(_get_all_configs)
-    running=$(wg show interfaces 2>/dev/null)
+    running=$(wg show interfaces) || return 1
 
     printfc "$NORD_BLUE" "\n>wgm Status"
 
     if [[ -n "$running" ]]; then
         local svc
         for svc in $running; do
-            printfc "$NORD_GREEN" "Connected: %s" "$svc"
+            printfc "$NORD_GREEN" "WireGuard interface: %s" "$svc"
         done
     else
         printfc "$NORD_YELLOW" "Disconnected"
@@ -318,7 +356,7 @@ wgm_status() {
         tag=""
         [[ "$builtin" == "1" ]] && tag=" [warp]"
         active_marker=""
-        grep -qx "$name" <<< "$running" && active_marker=" [Active]"
+        [[ " $running " == *" $name "* ]] && active_marker=" [Active]"
         printfc "$color" "%s%s%s (%s)" "$name" "$tag" "$active_marker" "$marker"
     done <<< "$configs"
 

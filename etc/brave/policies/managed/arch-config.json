@@ -4,7 +4,7 @@
   "DefaultBrowserSettingEnabled": false,
   "BraveRewardsDisabled": true,
   "BraveWalletDisabled": true,
-  "BraveVPNDisabled": 1,
+  "BraveVPNDisabled": true,
   "BraveAIChatEnabled": false,
   "BraveLocalAIEnabled": false,
   "TorDisabled": true,

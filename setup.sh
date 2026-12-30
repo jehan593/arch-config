@@ -11,6 +11,7 @@ source "$DOTDIR/helpers/printer.sh"
 source "$DOTDIR/helpers/run-status.sh"
 source "$DOTDIR/helpers/pkg-list.sh"
 source "$DOTDIR/helpers/theme-settings.sh"
+source "$DOTDIR/helpers/system-settings.sh"
 source "$DOTDIR/helpers/repo-list.sh"
 source "$DOTDIR/helpers/link-helpers.sh"
 source "$DOTDIR/helpers/config-merge.sh"
@@ -147,6 +148,12 @@ _each_tool_file
 
 printfc "$BLUE" "\n>AUR Helper (yay)\n"
 
+if [[ -f $CHAOTIC_STATE.pending ]] && ! _chaotic_upgrade; then
+    _record_failure "Pending full upgrade failed. Stopping before package installation."
+    _finish_run Setup
+    exit 1
+fi
+
 if ! command -v yay &>/dev/null; then
     printfc "$YELLOW" "Installing yay..."
     if sudo pacman -S --needed --noconfirm base-devel git && (
@@ -169,34 +176,10 @@ fi
 
 printfc "$BLUE" "\n>Chaotic-AUR\n"
 
-CHAOTIC_MIRRORLIST=/etc/pacman.d/chaotic-mirrorlist
-
-if grep -q "\[chaotic-aur\]" /etc/pacman.conf && [[ -f "$CHAOTIC_MIRRORLIST" ]]; then
-    printfc "$GREEN" "Chaotic-AUR already configured."
-else
-    printfc "$YELLOW" "Configuring Chaotic-AUR keyring and mirrorlist..."
-    _configure_chaotic() {
-        if grep -q "\[chaotic-aur\]" /etc/pacman.conf; then
-            sudo sed -i '/\[chaotic-aur\]/,/Include.*chaotic-mirrorlist/d' /etc/pacman.conf || return 1
-        fi
-        sudo pacman-key --recv-key 3056513887B78AEB --keyserver keyserver.ubuntu.com || return 1
-        sudo pacman-key --lsign-key 3056513887B78AEB || return 1
-        local mirror
-        for mirror in cdn-mirror.chaotic.cx geo-mirror.chaotic.cx; do
-            if sudo pacman -U --noconfirm "https://$mirror/chaotic-aur/chaotic-keyring.pkg.tar.zst" "https://$mirror/chaotic-aur/chaotic-mirrorlist.pkg.tar.zst"; then
-                [[ -f "$CHAOTIC_MIRRORLIST" ]] || return 1
-                printf '\n[chaotic-aur]\nInclude = %s\n' "$CHAOTIC_MIRRORLIST" | sudo tee -a /etc/pacman.conf >/dev/null &&
-                    sudo pacman -Sy
-                return
-            fi
-        done
-        return 1
-    }
-    if _configure_chaotic; then
-        printfc "$GREEN" "Chaotic-AUR added."
-    else
-        _record_failure "Failed to configure Chaotic-AUR."
-    fi
+if ! _configure_chaotic; then
+    _record_failure "Chaotic-AUR setup or full upgrade failed. Stopping before dependency installation."
+    _finish_run Setup
+    exit 1
 fi
 
 # ==============================================================================
@@ -249,27 +232,11 @@ case "$status" in
 esac
 
 # ==============================================================================
-# 9. PASSWORDLESS updatedb
+# 9–10. SUDOERS RULES
 # ==============================================================================
 
-printfc "$BLUE" "\n>Passwordless updatedb\n"
-
-_install_sudoers() {
-    local file=$1 rule=$2 tmp="$1.tmp"
-    sudo test -f "$file" && return 0
-    if printf '%s\n' "$rule" | sudo tee "$tmp" >/dev/null &&
-        sudo chmod 440 "$tmp" && sudo visudo -c -f "$tmp" && sudo mv -T "$tmp" "$file"; then
-        printfc "$GREEN" "Installed %s" "$file"
-    else
-        sudo rm -f "$tmp"
-        _record_failure "Could not validate or install %s" "$file"
-        return 1
-    fi
-}
-_install_sudoers /etc/sudoers.d/updatedb-nopasswd "$USER ALL=(ALL) NOPASSWD: /usr/bin/updatedb"
-
-printfc "$BLUE" "\n>Sudoers pwfeedback\n"
-_install_sudoers /etc/sudoers.d/pwfeedback 'Defaults pwfeedback'
+printfc "$BLUE" "\n>Sudoers Rules\n"
+_sudoers_rules apply
 
 # ==============================================================================
 # 11. PACMAN CONFIGURATION
@@ -277,16 +244,8 @@ _install_sudoers /etc/sudoers.d/pwfeedback 'Defaults pwfeedback'
 
 printfc "$BLUE" "\n>Pacman Configuration\n"
 
-if ! grep -q "ILoveCandy" /etc/pacman.conf; then
-    if sudo sed -i -e 's/^#Color/Color/' -e '/^Color/a ILoveCandy' /etc/pacman.conf &&
-        grep -q '^ILoveCandy' /etc/pacman.conf; then
-        printfc "$GREEN" "Color + ILoveCandy added to pacman.conf"
-    else
-        _record_failure "Failed to configure pacman"
-    fi
-else
-    printfc "$GREEN" "ILoveCandy already set."
-fi
+_pacman_appearance apply || _record_failure "Failed to apply pacman appearance settings."
+
 
 # Record only timers we disable.
 if [[ $(systemctl is-enabled pkgstats.timer 2>/dev/null) == enabled ]]; then
@@ -360,15 +319,7 @@ _apply_papirus_nord || _record_failure "Failed to apply Papirus Nord folder colo
 
 printfc "$BLUE" "\n>Applying Theme & Font Settings\n"
 
-for entry in "${THEME_SETTINGS[@]}"; do
-    IFS='|' read -r schema key value <<< "$entry"
-    if [[ "$(gsettings get "$schema" "$key" 2>/dev/null)" == "'$value'" ]]; then
-        continue
-    fi
-    gsettings set "$schema" "$key" "$value" && [[ $(gsettings get "$schema" "$key") == "'$value'" ]] \
-        && printfc "$GREEN" "%s %s -> %s" "$schema" "$key" "$value" \
-        || _record_failure "Failed to set %s %s" "$schema" "$key"
-done
+_theme_preferences apply
 
 # Cinnamon uses the XApp settings portal for appearance preferences. Select it
 # first, with GTK as the fallback for portal interfaces XApp does not provide.
