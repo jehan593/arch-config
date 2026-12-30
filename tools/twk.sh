@@ -562,6 +562,27 @@ print(f"Set account picture: {image.name}")
 PY2
 }
 
+_twk_set_cinnamon_sounds() {
+    local sounds=/usr/share/sounds/freedesktop/stereo effect failed=0
+    _twk_install_pkg sound-theme-freedesktop || return 1
+
+    for effect in login logout switch map close minimize maximize unmaximize tile; do
+        _twk_ensure_gsetting org.cinnamon.sounds "$effect-enabled" false || failed=1
+        _twk_ensure_gsetting org.cinnamon.sounds "$effect-file" "''" || failed=1
+    done
+
+    _twk_ensure_gsetting org.cinnamon.sounds plug-file "'$sounds/device-added.oga'" || failed=1
+    _twk_ensure_gsetting org.cinnamon.sounds unplug-file "'$sounds/device-removed.oga'" || failed=1
+    _twk_ensure_gsetting org.cinnamon.sounds notification-file "'$sounds/message-new-instant.oga'" || failed=1
+    for effect in plug unplug notification; do
+        _twk_ensure_gsetting org.cinnamon.sounds "$effect-enabled" true || failed=1
+    done
+
+    _twk_ensure_gsetting org.cinnamon.desktop.sound volume-sound-enabled false || failed=1
+    _twk_ensure_gsetting org.cinnamon.desktop.sound volume-sound-file "'$sounds/audio-volume-change.oga'" || failed=1
+    return "$failed"
+}
+
 _twk_apply_cinnamon_setup() {
     printfc "$NORD_BLUE" "\n>Cinnamon Setup\n"
 
@@ -672,6 +693,8 @@ _twk_apply_cinnamon_setup() {
     _twk_ensure_gsetting org.cinnamon.desktop.session idle-delay "uint32 0" || failed=1
     _twk_ensure_gsetting org.cinnamon.settings-daemon.plugins.power lock-on-suspend true || failed=1
     _twk_ensure_gsetting org.cinnamon.desktop.screensaver lock-enabled false || failed=1
+
+    _twk_set_cinnamon_sounds || failed=1
 
     # The calendar applet uses Cinnamon's clock when use-custom-format is false.
     _twk_ensure_gsetting org.cinnamon.desktop.interface clock-use-24h true || failed=1
@@ -789,6 +812,8 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Set enabled applets to the captured layout/order (removes extra applets; keeps existing instance IDs where present)"
     printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock"
     printfc "$NORD_SNOW_1" "  - Never start the screensaver on idle. Lock on sleep, leave screensaver locking off"
+    printfc "$NORD_SNOW_1" "  - Use sound-theme-freedesktop for device connections, disconnections and notifications"
+    printfc "$NORD_SNOW_1" "  - Disable volume feedback and clear session, workspace and window sounds"
     printfc "$NORD_SNOW_1" "  - Show battery percentage and a 24-hour clock with seconds (HH:MM:SS), without the date"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
     printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, gnome-sound-recorder, snapshot, python-xlib, switcheroo-control, and AUR envycontrol if missing"
