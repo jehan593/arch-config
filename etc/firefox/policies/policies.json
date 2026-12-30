@@ -34,9 +34,6 @@
     "FirefoxHome": {
         "Highlights": false,
         "Locked": true,
-        "Pocket": false,
-        "Snippets": false,
-        "SponsoredPocket": false,
         "SponsoredStories": false,
         "SponsoredTopSites": false,
         "Stories": false,
@@ -46,7 +43,7 @@
         }
     },
     "FirefoxSuggest": {
-      "ImproveSuggest": false,
+      "OnlineEnabled": false,
       "SponsoredSuggestions": false
     },
     "NoDefaultBookmarks": true,
