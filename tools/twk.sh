@@ -669,10 +669,9 @@ _twk_apply_cinnamon_setup() {
     _twk_ensure_gsetting org.cinnamon.desktop.default-applications.terminal exec-arg "'--'" || failed=1
 
     # Screensaver and session locking
-    _twk_ensure_gsetting org.cinnamon.desktop.session idle-delay "uint32 300" || failed=1
+    _twk_ensure_gsetting org.cinnamon.desktop.session idle-delay "uint32 0" || failed=1
     _twk_ensure_gsetting org.cinnamon.settings-daemon.plugins.power lock-on-suspend true || failed=1
-    _twk_ensure_gsetting org.cinnamon.desktop.screensaver lock-enabled true || failed=1
-    _twk_ensure_gsetting org.cinnamon.desktop.screensaver lock-delay "uint32 0" || failed=1
+    _twk_ensure_gsetting org.cinnamon.desktop.screensaver lock-enabled false || failed=1
 
     # The calendar applet uses Cinnamon's clock when use-custom-format is false.
     _twk_ensure_gsetting org.cinnamon.desktop.interface clock-use-24h true || failed=1
@@ -789,7 +788,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Set panel to top (org.cinnamon panels-enabled)"
     printfc "$NORD_SNOW_1" "  - Set enabled applets to the captured layout/order (removes extra applets; keeps existing instance IDs where present)"
     printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock"
-    printfc "$NORD_SNOW_1" "  - Start the screensaver after 5 minutes idle, lock immediately when it starts and on suspend"
+    printfc "$NORD_SNOW_1" "  - Never start the screensaver on idle. Lock on sleep, leave screensaver locking off"
     printfc "$NORD_SNOW_1" "  - Show battery percentage and a 24-hour clock with seconds (HH:MM:SS), without the date"
     printfc "$NORD_SNOW_1" "  - Ensure grouped-window-list pins include terminal/nemo/xed/calculator (append only; keep other pins)"
     printfc "$NORD_SNOW_1" "  - Install xed, unfold, velocitty, gnome-calculator, gnome-sound-recorder, snapshot, python-xlib, switcheroo-control, and AUR envycontrol if missing"
