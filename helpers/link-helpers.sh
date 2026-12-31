@@ -2,14 +2,6 @@
 # LINK HELPERS — shared by setup.sh/reset.sh to walk mirrored file trees
 # ==============================================================================
 
-_remove_retired_links() {
-    local name
-    for name in cleanup.md cleanup_commit.md design.md; do
-        _restore_managed_link "$DOTDIR/home/$name" "$HOME/$name" ||
-            _record_failure "Failed to restore %s" "$HOME/$name"
-    done
-}
-
 # Walks every file under home/ (mirrors $HOME's structure exactly, any depth)
 # calling _home_file_action(src, target) for each — the caller
 # (setup.sh/reset.sh) defines that function to either create or remove the symlink.
@@ -37,25 +29,11 @@ _each_tool_file() {
     done
 }
 
-# Recognize only our fixed backup and the two timestamp formats used by older
-# releases. Prefer the fixed backup, otherwise the newest legacy timestamp.
-_link_backup_path() {
-    local target="$1" file latest=""
-    if [[ ! -e "$target.arch-config.bak" && ! -L "$target.arch-config.bak" ]]; then
-        for file in "$target".bak.*; do
-            [[ ${file#"$target.bak."} =~ ^([0-9]{8}_[0-9]{6}|[0-9]{10})$ ]] || continue
-            [[ -e "$file" || -L "$file" ]] && latest="$file"
-        done
-    fi
-    printf '%s\n' "${latest:-$target.arch-config.bak}"
-}
-
 _install_managed_link() {
-    local src="$1" target="$2" backup moved=false
+    local src="$1" target="$2" backup="$2.arch-config.bak" moved=false
     [[ -L "$target" && "$(readlink "$target")" == "$src" ]] && return 0
     mkdir -p "$(dirname "$target")" || return 1
     if [[ -e "$target" || -L "$target" ]]; then
-        backup="$(_link_backup_path "$target")"
         if [[ -e "$backup" || -L "$backup" ]]; then
             printfc "$YELLOW" "Keeping %s because a backup already exists at %s" "$target" "$backup"
             return 0
@@ -73,9 +51,8 @@ _install_managed_link() {
 }
 
 _restore_managed_link() {
-    local src="$1" target="$2" backup
+    local src="$1" target="$2" backup="$2.arch-config.bak"
     [[ -L "$target" && "$(readlink "$target")" == "$src" ]] || return 0
-    backup="$(_link_backup_path "$target")"
     rm -- "$target" || return 1
     if [[ -e "$backup" || -L "$backup" ]]; then
         if ! mv -T -- "$backup" "$target"; then

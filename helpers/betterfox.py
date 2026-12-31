@@ -1,6 +1,7 @@
 """Validate the upstream file before updating either the cache or Firefox."""
 from configparser import ConfigParser, Error as ConfigError
 from pathlib import Path
+import os
 import re
 import subprocess
 import sys
@@ -60,26 +61,25 @@ def build():
 
 def profiles():
     seen = set()
-    for folder in (".config/mozilla/firefox", ".mozilla/firefox"):
-        root = Path.home() / folder
-        ini = root / "profiles.ini"
-        if not ini.is_file():
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mozilla/firefox"
+    ini = root / "profiles.ini"
+    if not ini.is_file():
+        return
+    parser = ConfigParser(interpolation=None)
+    parser.read_string(ini.read_text())
+    for section in parser:
+        if not re.fullmatch(r"Profile\d+", section):
             continue
-        parser = ConfigParser(interpolation=None)
-        parser.read_string(ini.read_text())
-        for section in parser:
-            if not re.fullmatch(r"Profile\d+", section):
-                continue
-            entry = parser[section]
-            path = Path(entry["Path"])
-            if entry.getboolean("IsRelative", fallback=True):
-                path = root / path
-            elif not path.is_absolute():
-                raise ValueError("Invalid absolute Firefox profile path")
-            path = path.resolve()
-            if path.is_dir() and path not in seen:
-                seen.add(path)
-                yield path
+        entry = parser[section]
+        path = Path(entry["Path"])
+        if entry.getboolean("IsRelative", fallback=True):
+            path = root / path
+        elif not path.is_absolute():
+            raise ValueError("Invalid absolute Firefox profile path")
+        path = path.resolve()
+        if path.is_dir() and path not in seen:
+            seen.add(path)
+            yield path
 
 
 def replace_profile(path, data):

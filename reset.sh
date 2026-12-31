@@ -92,7 +92,6 @@ printfc "$BLUE" "\n>Removing Home Files\n"
 _home_file_action() {
     _restore_managed_link "$1" "$2" || _record_failure "Failed to restore %s" "$2"
 }
-_remove_retired_links
 _each_home_file
 
 # ==============================================================================

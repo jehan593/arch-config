@@ -2,7 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-See [AGENTS.md](AGENTS.md) for review guidance and reference projects.
+Follow [AGENTS.md](AGENTS.md) for project rules, review guidance and reference projects.
+Never add or retain backward compatibility code for superseded implementations.
 
 ## What this is
 

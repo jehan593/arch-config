@@ -124,7 +124,6 @@ printfc "$BLUE" "\n>Linking Home Files\n"
 _home_file_action() {
     _install_managed_link "$1" "$2" || _record_failure "Failed to install %s" "$2"
 }
-_remove_retired_links
 _each_home_file
 
 # ==============================================================================

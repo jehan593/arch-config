@@ -10,6 +10,8 @@ printf '#Color\n[chaotic-aur]\nInclude = /etc/pacman.d/chaotic-mirrorlist\n' > "
 touch "$tmp/etc/pacman.d/chaotic-mirrorlist" "$tmp/etc/packages"
 echo 'Defaults pwfeedback' > "$tmp/etc/sudoers.d/pwfeedback"
 mkdir "$tmp/home/.settings"
+echo original > "$tmp/home/.bashrc"
+echo unrelated > "$tmp/home/.bashrc.bak.1700000000"
 echo "'Old Font 11'" > "$tmp/home/.settings/org.nemo.desktop-font"
 echo "'Papirus-Dark'" > "$tmp/home/.settings/org.cinnamon.desktop.interface-icon-theme"
 printf 'nameserver 127.0.0.53\n' > "$tmp/etc/resolv.conf"
@@ -80,11 +82,17 @@ grep -q 'Setup complete' "$tmp/log"
 grep -q 'GH_TELEMETRY=false' "$tmp/etc/profile.d/arch-config.sh"
 grep -q 'AGY_CLI_DISABLE_AUTO_UPDATE=true' "$tmp/etc/profile.d/arch-config.sh"
 [[ -L $tmp/home/.bashrc && -L $tmp/local/twk ]]
+grep -Fxq original "$tmp/home/.bashrc.arch-config.bak"
+echo unrelated > "$tmp/home/.config/starship.toml.bak.20250101_120000"
 echo "'My Cursor'" > "$tmp/home/.settings/org.gnome.desktop.interface-cursor-theme"
 [[ -f $tmp/etc/sudoers.d/updatedb-nopasswd ]]
 sandbox no reset.sh <<< y > "$tmp/log"
 grep -q 'Reset complete' "$tmp/log"
 [[ ! -L $tmp/home/.bashrc && ! -L $tmp/local/twk && ! -e $tmp/etc/profile.d/arch-config.sh ]]
+grep -Fxq original "$tmp/home/.bashrc"
+grep -Fxq unrelated "$tmp/home/.bashrc.bak.1700000000"
+[[ ! -e $tmp/home/.config/starship.toml ]]
+grep -Fxq unrelated "$tmp/home/.config/starship.toml.bak.20250101_120000"
 grep -Fxq '[chaotic-aur]' "$tmp/etc/pacman.conf"
 grep -Fxq '#Color' "$tmp/etc/pacman.conf"
 if grep -Exq 'Color|ILoveCandy' "$tmp/etc/pacman.conf"; then exit 1; fi

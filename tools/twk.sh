@@ -145,10 +145,8 @@ _twk_register_wallpaper_folder() {
 import os, pathlib, sys
 
 folder = str(pathlib.Path(sys.argv[1]).resolve())
-config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
-new_path = pathlib.Path(config_home) / "cinnamon" / "backgrounds" / "user-folders.lst"
-old_path = pathlib.Path.home() / ".cinnamon" / "backgrounds" / "user-folders.lst"
-path = new_path if new_path.exists() or not old_path.exists() else old_path
+config_home = os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config"
+path = pathlib.Path(config_home) / "cinnamon" / "backgrounds" / "user-folders.lst"
 path.parent.mkdir(parents=True, exist_ok=True)
 folders = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 if folder not in folders:
@@ -177,7 +175,7 @@ try:
     gi.require_version("CinnamonBg", "1.0")
     from gi.repository import CinnamonBg, GLib
 except (ImportError, ValueError):
-    raise SystemExit(2)  # Older Cinnamon: use its GSettings slideshow keys.
+    sys.exit("Cinnamon Setup requires the CinnamonBg 1.0 background API")
 
 folder = str(pathlib.Path(sys.argv[1]).resolve())
 source = "directory://" + folder
@@ -233,7 +231,6 @@ GLib.timeout_add_seconds(15, timeout)
 loop.run()
 raise SystemExit(0 if result["done"] else 1)
 PY2
-    return $?
 }
 
 _twk_resolve_spice_instance() {
@@ -720,16 +717,13 @@ _twk_apply_cinnamon_setup() {
     done
 
     # Install the GtkSourceView style before selecting it in Xed.
-    local xed_style_dir
-    for xed_style_dir in "$HOME/.local/share/gtksourceview-3.0/styles" "$HOME/.local/share/gtksourceview-4/styles" "$HOME/.local/share/gtksourceview-4.0/styles"; do
-        cmp -s "$TWEAKS_DIR/data/xed/styles/nord.xml" "$xed_style_dir/nord.xml" && continue
-        if mkdir -p "$xed_style_dir" && cp "$TWEAKS_DIR/data/xed/styles/nord.xml" "$xed_style_dir/nord.xml"; then
-            :
-        else
-            printfc "$NORD_RED" "Could not install Xed Nord style in: %s" "$xed_style_dir"
-            failed=1
-        fi
-    done
+    local xed_style_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gtksourceview-4/styles"
+    local xed_style="$TWEAKS_DIR/data/xed/styles/nord.xml"
+    if ! cmp -s "$xed_style" "$xed_style_dir/nord.xml" &&
+        ! install -Dm644 "$xed_style" "$xed_style_dir/nord.xml"; then
+        printfc "$NORD_RED" "Could not install Xed Nord style in: %s" "$xed_style_dir"
+        failed=1
+    fi
 
     # Xed Nord theme (only these keys)
     _twk_ensure_gsetting org.x.editor.preferences.editor scheme "'nord'" || failed=1
@@ -739,17 +733,8 @@ _twk_apply_cinnamon_setup() {
     if [[ ! -r /usr/share/velocitty/palettes/nord.palette ]]; then
         printfc "$NORD_YELLOW" "Velocitty's built-in Nord palette is missing. Update Velocitty to use it."
         failed=1
-    elif _twk_ensure_gsetting org.x.velocitty palette "'nord'"; then
-        # Only remove an unmodified copy installed by older versions of twk.
-        local old_palette="$HOME/.local/share/velocitty/palettes/Nord.palette"
-        local old_hash=0f1031abc1db5b826ea531a5fd53c0249482b50d1391d2dfd050788c7ddd3380
-        if [[ -f "$old_palette" && ! -L "$old_palette" ]] &&
-            [[ "$(sha256sum < "$old_palette")" == "$old_hash  -" ]]; then
-            rm -- "$old_palette" || return 1
-            printfc "$NORD_GREEN" "Removed the old Velocitty Nord palette"
-        fi
     else
-        failed=1
+        _twk_ensure_gsetting org.x.velocitty palette "'nord'" || failed=1
     fi
     _twk_ensure_gsetting org.x.velocitty color-scheme "'dark'" || failed=1
 
@@ -758,39 +743,18 @@ _twk_apply_cinnamon_setup() {
         failed=1
     fi
 
-    # Wallpaper slideshow. Register the folder, set an initial real image so the
-    # desktop background is initialized, then enable rotation.
+    # Configure the slideshow on each monitor when the folder has images.
     local wallpaper_dir="$HOME/Pictures/my-wallpapers"
     if mkdir -p "$wallpaper_dir"; then
         _twk_register_wallpaper_folder "$wallpaper_dir" || failed=1
         _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow delay "10" || failed=1
-        local first_wallpaper wallpaper_uri
+        local first_wallpaper
         first_wallpaper="$(find "$wallpaper_dir" -maxdepth 1 -type f \( \
             -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \
             -o -iname '*.bmp' -o -iname '*.gif' -o -iname '*.tif' -o -iname '*.tiff' \
         \) -print -quit)"
         if [[ -n "$first_wallpaper" ]]; then
-            wallpaper_uri="$(python3 - "$first_wallpaper" <<'PY2'
-import pathlib, sys
-print(pathlib.Path(sys.argv[1]).resolve().as_uri())
-PY2
-)"
-            local native_rc=0
-            _twk_set_native_cinnamon_slideshow "$wallpaper_dir" || native_rc=$?
-            if [[ $native_rc -eq 2 ]]; then
-                # Older Cinnamon versions use GSettings directly. Set the initial
-                # image before enabling the legacy slideshow service.
-                local old_source
-                old_source="$(gsettings get org.cinnamon.desktop.background.slideshow image-source)"
-                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow image-source "'directory://${wallpaper_dir}'" || failed=1
-                # Keep the current slide when the correct slideshow is running.
-                if [[ "$old_source" != "'directory://${wallpaper_dir}'" ||
-                      "$(gsettings get org.cinnamon.desktop.background.slideshow slideshow-enabled)" != true ||
-                      "$(gsettings get org.cinnamon.desktop.background picture-uri)" == "''" ]]; then
-                    _twk_ensure_gsetting org.cinnamon.desktop.background picture-uri "'${wallpaper_uri}'" || failed=1
-                fi
-                _twk_ensure_gsetting org.cinnamon.desktop.background.slideshow slideshow-enabled "true" || failed=1
-            elif [[ $native_rc -ne 0 ]]; then
+            if ! _twk_set_native_cinnamon_slideshow "$wallpaper_dir"; then
                 printfc "$NORD_RED" "Cinnamon's background API could not apply the slideshow"
                 failed=1
             fi
@@ -822,10 +786,10 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_SNOW_1" "  - Nemo: compact view, show hidden files and add Copy Absolute Path for files and folders"
     printfc "$NORD_SNOW_1" "  - Nemo: show Send with LocalSend when LocalSend is installed"
     printfc "$NORD_SNOW_1" "  - Xed: Nord color scheme (only these keys)"
-    printfc "$NORD_SNOW_1" "  - Velocitty: select built-in Nord and remove the old unmodified twk palette"
+    printfc "$NORD_SNOW_1" "  - Velocitty: select built-in Nord"
     printfc "$NORD_SNOW_1" "  - Enable switcheroo-control so app right-click menus offer Run with dedicated GPU"
     printfc "$NORD_SNOW_1" "  - Randomize the account picture from ~/Pictures/my-wallpapers/win7-account-pictures on each run if available"
-    printfc "$NORD_SNOW_1" "  - Register ~/Pictures/my-wallpapers, select an image, then enable its 10 min slideshow"
+    printfc "$NORD_SNOW_1" "  - Register ~/Pictures/my-wallpapers and enable a 10 min slideshow when images are present"
     printfc "$NORD_SNOW_1" "  - Remove Hibernate from the system-controls applet"
 }
 
@@ -845,7 +809,7 @@ _twk_revert_grub() {
 _twk_preview_grub() {
     printfc "$NORD_BLUE" "\nPreview: GRUB Tweak\n"
     if [[ "$TWK_MODE" == revert ]]; then
-        printfc "$NORD_SNOW_1" "  - Remove the managed TTY entry, settings and theme. Keep original settings and legacy themes."
+        printfc "$NORD_SNOW_1" "  - Remove the managed TTY entry, settings and theme. Keep other settings and themes."
     else
         printfc "$NORD_SNOW_1" "  - Install Nord beside existing themes, show the menu indefinitely and enable os-prober"
         printfc "$NORD_SNOW_1" "  - Copy the first local Linux boot entry for TTY mode (multi-user.target)"

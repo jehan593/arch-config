@@ -1,4 +1,14 @@
-# Arch configuration reviews
+# Arch configuration
+
+## Current implementations only
+
+Never add or retain backward compatibility code for superseded implementations.
+Remove obsolete branches, aliases, paths, file formats, migrations and cleanup
+steps when replacing an implementation. Update callers, tests and documentation
+in the same change. Keep backup, recovery and reset behavior for the current
+implementation. Leave files from retired implementations untouched.
+
+## Reviews
 
 For project-wide reviews, check both twin projects and all three external
 references. For focused reviews, use the relevant projects. Read the scripts

@@ -94,15 +94,6 @@ for key in module["POLICIES"]:
     manage(key, "revert", root)
     assert manage(key, "status", root) == "unapplied"
 PY
-source helpers/link-helpers.sh
-source helpers/tweak-status.sh
-DOTDIR=$PWD GREEN='' RED=''
-printfc() { :; }
-ln -s "$DOTDIR/home/design.md" "$HOME/design.md"
-echo original > "$HOME/design.md.arch-config.bak"
-echo custom > "$HOME/cleanup.md"
-_remove_retired_links
-[[ $(cat "$HOME/design.md") == original && $(cat "$HOME/cleanup.md") == custom ]]
 # Exercise the native Cinnamon callback without connecting to a desktop.
 python3 - <<'PY'
 from pathlib import Path

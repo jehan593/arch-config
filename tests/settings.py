@@ -88,6 +88,7 @@ def settings(home):
 
 def firefox(home):
     base = home / ".config/mozilla/firefox"
+    assert list(betterfox.profiles()) == []
     (base / "one").mkdir(parents=True)
     (base / "ignored").mkdir()
     (base / "ignored/times.json").touch()
@@ -95,6 +96,8 @@ def firefox(home):
     outside.mkdir()
     (base / "profiles.ini").write_text(
         f"[Profile0]\nPath=one\nIsRelative=1\n[Profile1]\nPath={outside}\nIsRelative=0\n")
+    with patch.dict(os.environ, XDG_CONFIG_HOME=str(home / "elsewhere")):
+        assert list(betterfox.profiles()) == []
     target = base / "one/user.js"
     target.write_text("old")
     body = b'// Betterfox\nuser_pref("browser.search.suggest.enabled", true);\n'
@@ -128,7 +131,7 @@ def firefox(home):
         assert betterfox.run("apply") == 1 and not (home / "missing").exists()
 
 
-with TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp):
+with TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=""):
     settings(Path(tmp))
     firefox(Path(tmp))
 print("Settings and Firefox tests passed")

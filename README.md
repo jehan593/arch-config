@@ -35,8 +35,7 @@ bash ~/arch-config/reset.sh
    file it would overwrite once (`<file>.arch-config.bak`). GTK4 theme links
    follow the same rule. If a local replacement and a backup both exist,
    setup keeps both and skips that link. Reset restores the backup only
-   for links still pointing to the managed source. Older timestamped backups
-   are recognized, with the latest used when no fixed backup exists.
+   for links still pointing to the managed source.
 3. Symlinks everything under `tools/` into `/usr/local/bin`.
 4. Installs `yay` and enables Chaotic-AUR if absent. Adding the repository
    runs a full `pacman -Syu` upgrade, which may take time and ask for confirmation.
@@ -46,8 +45,8 @@ bash ~/arch-config/reset.sh
 5. Installs the package list in `helpers/pkg-list.sh` plus theme packages.
 6. Configures sudo password feedback and passwordless `updatedb`. Disables an enabled pkgstats timer and restores it on reset.
    Enables `Color`/`ILoveCandy` in `pacman.conf`. Reset removes only matching
-   marked sudoers rules and Pacman display settings. Older unmarked
-   installations and edited rules stay in place.
+   marked sudoers rules and Pacman display settings. Unmarked or edited
+   rules stay in place.
 7. Clones every repo in `helpers/repo-list.sh` into `$HOME` (currently the
    [wallpapers repo](https://github.com/jehan593/my-wallpapers) →
    `~/Pictures/my-wallpapers`, plus several browser-extension repos →
@@ -110,8 +109,9 @@ reset.sh      Uninstaller
 ### Optional system tweaks
 
 Setup and reset leave these settings alone. Revert them before uninstalling
-the tools if desired. Existing policies from older installations remain in
-place. Apply overwrites the entire target file and revert deletes it, including local edits. Restart the affected application after changing policies.
+the tools if desired. Apply overwrites the entire target file and revert
+deletes it, including local edits. Restart the affected application after
+changing policies.
 
 | ID | Effect |
 |---|---|
@@ -132,11 +132,11 @@ theme assets and generated menu against the expected configuration.
 It cannot verify which configuration the firmware will boot. Use `twk -r 03`
 to remove the managed GRUB changes.
 
-Status reflects local configuration. Partial means an older, modified or
+Status reflects local configuration. Partial means a modified or
 incomplete configuration. The picker and `twk --list` show missing or changed
 settings. Restart the browser and check its policy page to confirm enforcement.
-Cinnamon and LightDM are one-time actions. Cinnamon Setup reads back the
-saved wallpaper slideshow configuration for each monitor.
+Cinnamon and LightDM are one-time actions. Cinnamon Setup uses CinnamonBg 1.0
+to configure and verify the wallpaper slideshow for each monitor.
 
 ### Optional OpenSnitch outbound rules
 
@@ -212,7 +212,8 @@ firmware error code. Red marks critical or higher priority, yellow marks
 errors. The journal contributes one warning to the summary regardless of
 entry count. Use `syscheck -v` or `syscheck --verbose` to see each message.
 
-`upf` checks registered profiles in both Firefox configuration locations.
+`upf` checks profiles registered in `$XDG_CONFIG_HOME/mozilla/firefox/profiles.ini`
+(normally `~/.config/mozilla/firefox/profiles.ini`).
 It saves the previous `user.js` as `user.js.arch-config.bak` next to the
 profile file before replacing it. Put persistent changes in
 `data/firefox/user-overrides.js`. A bad download leaves the cache and profiles
