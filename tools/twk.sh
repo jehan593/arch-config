@@ -266,25 +266,26 @@ _twk_cinnamon_layout() {
     # IDs for applets already present and only fill missing slots.
     cat <<'EOF'
 panel1:left:1:separator@cinnamon.org:1
-panel1:right:23:systray@cinnamon.org:3
-panel1:right:24:xapp-status@cinnamon.org:4
-panel1:right:25:notifications@cinnamon.org:5
-panel1:right:26:printers@cinnamon.org:6
-panel1:right:27:keyboard@cinnamon.org:8
-panel1:right:29:network@cinnamon.org:10
-panel1:right:30:sound@cinnamon.org:11
-panel1:right:31:power@cinnamon.org:12
-panel1:right:32:calendar@cinnamon.org:13
-panel1:right:34:cornerbar@cinnamon.org:14
-panel1:right:22:slideshow@cinnamon.org:15
+panel1:right:24:systray@cinnamon.org:3
+panel1:right:25:xapp-status@cinnamon.org:4
+panel1:right:26:notifications@cinnamon.org:5
+panel1:right:27:printers@cinnamon.org:6
+panel1:right:28:keyboard@cinnamon.org:8
+panel1:right:30:network@cinnamon.org:10
+panel1:right:31:sound@cinnamon.org:11
+panel1:right:32:power@cinnamon.org:12
+panel1:right:33:calendar@cinnamon.org:13
+panel1:right:35:cornerbar@cinnamon.org:14
+panel1:right:23:slideshow@cinnamon.org:15
 panel1:left:0:Cinnamenu@json:16
-panel1:right:21:color-picker@fmete:17
-panel1:right:33:system-controls@rcalixte:18
-panel1:right:20:force-quit@cinnamon.org:19
-panel1:right:19:AlwaysOn@krivetochka:20
-panel1:right:18:envycontrol@zamszowy:21
-panel1:right:8:betterlock:33
+panel1:right:22:color-picker@fmete:17
+panel1:right:34:system-controls@rcalixte:18
+panel1:right:21:force-quit@cinnamon.org:19
+panel1:right:20:AlwaysOn@krivetochka:20
+panel1:right:19:envycontrol@zamszowy:21
+panel1:right:9:betterlock:33
 panel1:left:2:grouped-window-list@cinnamon.org:41
+panel1:right:0:clipboard-eraser@Techcrafter:42
 EOF
 }
 
@@ -622,13 +623,10 @@ _twk_apply_cinnamon_setup() {
         printfc "$NORD_SNOW_1" "Not installed: gnome-terminal"
     fi
 
-    # Required Cinnamon applets (from Linux Mint store) when missing.
-    # force-quit/separator/systray/xapp-status/keyboard/network/sound/power/
-    # calendar/cornerbar/slideshow/notifications/printers/
-    # force-quit/grouped-window-list
-    # are stock Cinnamon applets.
+    # Install missing applets from Cinnamon Spices.
     local sp
-    for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka envycontrol@zamszowy betterlock force-quit@cinnamon.org; do
+    for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka \
+        envycontrol@zamszowy betterlock force-quit@cinnamon.org clipboard-eraser@Techcrafter; do
         _twk_install_spice applet "$sp" || failed=1
     done
     _twk_patch_system_controls_hibernate || failed=1
@@ -774,7 +772,7 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_BLUE" "\nPreview: Cinnamon Setup\n"
     printfc "$NORD_SNOW_1" "  - Set panel to top (org.cinnamon panels-enabled)"
     printfc "$NORD_SNOW_1" "  - Set enabled applets to the captured layout/order (removes extra applets; keeps existing instance IDs where present)"
-    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock"
+    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock, Clipboard Eraser"
     printfc "$NORD_SNOW_1" "  - Never start the screensaver on idle. Lock on sleep, leave screensaver locking off"
     printfc "$NORD_SNOW_1" "  - Use sound-theme-freedesktop for device connections, disconnections and notifications"
     printfc "$NORD_SNOW_1" "  - Disable volume feedback and clear session, workspace and window sounds"

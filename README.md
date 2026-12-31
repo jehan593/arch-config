@@ -135,8 +135,10 @@ to remove the managed GRUB changes.
 Status reflects local configuration. Partial means a modified or
 incomplete configuration. The picker and `twk --list` show missing or changed
 settings. Restart the browser and check its policy page to confirm enforcement.
-Cinnamon and LightDM are one-time actions. Cinnamon Setup uses CinnamonBg 1.0
-to configure and verify the wallpaper slideshow for each monitor.
+Cinnamon and LightDM are one-time actions. Cinnamon Setup (`twk 01`) places
+Clipboard Eraser first in the panel's right section. Click it to clear the
+current clipboard. Setup also uses CinnamonBg 1.0 to configure and verify
+the wallpaper slideshow for each monitor.
 
 ### Optional OpenSnitch outbound rules
 
