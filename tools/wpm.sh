@@ -32,7 +32,7 @@ _wpm_tunnel_info() {
     NAME=$(basename "$service" .service)
     STATUS=$(systemctl is-active "$NAME")
     CONF_FILE="$CONF_DIR/${NAME%-wpm}.conf"
-    PORT=$(grep "BindAddress" "$CONF_FILE" 2>/dev/null | tr -d ' ' | awk -F':' '{print $NF}')
+    PORT=$(_wpm_socks_port "$CONF_FILE" 2>/dev/null)
     [[ "$STATUS" == "active" ]] && S_COL="${NORD_GREEN}" || S_COL="${NORD_RED}"
 }
 
@@ -47,8 +47,7 @@ wpm_add() {
         printfc "$NORD_RED" "Invalid tunnel name"
         return 1
     }
-    CONFIG_PATH=$(realpath "$2" 2>/dev/null)
-    if [[ -z "$CONFIG_PATH" ]]; then
+    if [[ ! -f $2 ]]; then
         printfc "$NORD_RED" "File not found: %s" "$2"
         return 1
     fi
@@ -56,18 +55,22 @@ wpm_add() {
     local SERVICE_NAME="${NAME}-wpm"
     local CONF_DEST="$CONF_DIR/${NAME}.conf"
 
-    if [[ -f "$CONF_DEST" || -f "/etc/systemd/system/${SERVICE_NAME}.service" ]]; then
+    local unit="/etc/systemd/system/${SERVICE_NAME}.service"
+    if [[ -e $CONF_DEST || -L $CONF_DEST || -e $unit || -L $unit ]]; then
         printfc "$NORD_RED" "Name '%s' already in use" "$NAME"
         return 1
     fi
 
-    PORT=$3
-    if ! [[ "$PORT" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
+    local PORT=$3 listeners
+    if [[ ! $PORT =~ ^[1-9][0-9]{0,4}$ ]] || (( PORT > 65535 )); then
         printfc "$NORD_RED" "Invalid port: %s" "$PORT"
         return 1
     fi
 
-    if ss -tlnp | grep -q ":$PORT "; then
+    if ! listeners=$(ss -H -ltn "sport = :$PORT"); then
+        printfc "$NORD_RED" "Could not check port %s" "$PORT"
+        return 1
+    elif [[ -n $listeners ]]; then
         printfc "$NORD_RED" "Port %s is already in use" "$PORT"
         return 1
     fi
@@ -75,7 +78,7 @@ wpm_add() {
     local f existing_port
     for f in "$CONF_DIR"/*.conf; do
         [[ -f "$f" ]] || continue
-        existing_port=$(grep "BindAddress" "$f" 2>/dev/null | tr -d ' ' | awk -F':' '{print $NF}')
+        existing_port=$(_wpm_socks_port "$f") || return 1
         if [[ "$existing_port" == "$PORT" ]]; then
             printfc "$NORD_RED" "Port %s already assigned to %s" "$PORT" "$(basename "$f" .conf)"
             return 1
@@ -84,23 +87,14 @@ wpm_add() {
 
     printfc "$NORD_BLUE" "\n>Installing: %s" "$NAME"
 
-    mkdir -p "$CONF_DIR"
-    if ! cp "$CONFIG_PATH" "$CONF_DEST"; then
-        printfc "$NORD_RED" "Failed to copy config"
-        rm -f "$CONF_DEST"
+    if [[ -L $CONF_DIR ]] || ! mkdir -p "$CONF_DIR" ||
+       ! _wpm_install_config "$2" "$CONF_DEST" "$PORT"; then
+        printfc "$NORD_RED" "Could not install config. Check the profile and duplicate SOCKS settings."
         return 1
     fi
-    chmod 600 "$CONF_DEST"
-    printfc "$NORD_GREEN" "Config copied"
+    printfc "$NORD_GREEN" "Configured SOCKS5 on 127.0.0.1:%s" "$PORT"
 
-    if grep -q "BindAddress" "$CONF_DEST"; then
-        sed -i "s/BindAddress = .*/BindAddress = 127.0.0.1:$PORT/" "$CONF_DEST"
-    else
-        echo -e "\n[Socks5]\nBindAddress = 127.0.0.1:$PORT" >> "$CONF_DEST"
-    fi
-    printfc "$NORD_GREEN" "Bound to port %s" "$PORT"
-
-    if ! cat <<UNIT > /etc/systemd/system/${SERVICE_NAME}.service
+    if ! cat <<UNIT > "$unit"
 [Unit]
 Description=wpm tunnel ($NAME)
 After=network.target

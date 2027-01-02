@@ -154,7 +154,13 @@ executables are covered. Unidentified processes, other builds and earlier
 priority rules can bypass this restriction. Verify after firewall reloads.
 Revert with e.g. `twk -r 06`. Reverting the last app removes the managed unit and leaves the package installed.
 
-### Tunnel backups
+### Tunnel profiles and backups
+
+`wpm add <name> <config> <port>` sets the SOCKS5 listener in a private copy
+to `127.0.0.1:<port>`, replacing any imported SOCKS5 address and port. It
+rejects duplicate SOCKS5 sections or bindings and runs `wireproxy --configtest`
+before installing the copy. The source file and existing tunnels stay unchanged.
+Use `wpm rm` to remove a tunnel.
 
 Removing a profile or resetting the tools creates verified, timestamped
 backups in `~/Documents/wgm-backup/` or `~/Documents/wpm-backup/`.
@@ -201,6 +207,14 @@ missing.
 | `conf` | Opens the repo in Zed, if installed |
 | `rr` | Re-runs the last history command as sudo |
 | `\C-h` | Deduplicated fzf history search bound to Ctrl+H |
+
+For clones listed in `helpers/repo-list.sh`, `cup` and `uprep` verify the
+checkout path, origin URL and tracking remote before fetching. They skip
+unexpected checkouts and report a failure. The Arch configuration checkout
+uses its own upstream. Both `upc` and `uprep` check for unresolved files
+before and after updating, including conflicts when Git restores local edits.
+If a conflict occurs, inspect `git status` and `git stash list` in that
+checkout before resolving it and retrying.
 
 `syscheck` validates sudo before starting and reuses an existing session when
 available. Cancelling authentication stops the check. Only SMART, the
@@ -252,6 +266,8 @@ bash tests/installer.sh
 
 Regression tests cover package selection and exit codes, failed cache updates,
 mirror recovery, tunnel conflicts and DNS, GRUB drift and browser policies.
+The reliability suite checks Git updates against disposable local remotes and
+tests SOCKS5 imports with simulated WireProxy and systemd commands.
 The syscheck suite simulates sudo, hardware readings and journal events.
 The installer test uses Bubblewrap to isolate the filesystem and network.
 It substitutes test commands for privilege escalation, package installation,

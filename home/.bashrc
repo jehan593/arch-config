@@ -504,13 +504,10 @@ _show_betterfox() {
 }
 
 _git_behind_status() {
-    local repo_path="$1" label="$2" behind
-    if [[ ! -d "$repo_path/.git" ]]; then
-        printf '%s|missing\n' "$label"
-        return 0
-    fi
-    local error stage
-    if ! error=$(git -C "$repo_path" fetch --quiet 2>&1); then
+    local repo_path=$1 label=$2 expected=${3:-} behind error stage
+    if ! error=$(_git_update_check "$repo_path" "$expected" 2>&1); then
+        stage="checkout check"
+    elif ! error=$(git -C "$repo_path" fetch --quiet ${expected:+origin} 2>&1); then
         stage="fetch"
     elif ! behind=$(git -C "$repo_path" rev-list --count 'HEAD..@{u}' 2>&1); then
         stage="upstream check"
@@ -586,7 +583,7 @@ _print_pkg_updates() {
 
 cup() {
     local failed=0
-    local count=0 entry repo_url repo_dest repo_path repo_name i=0
+    local count=0 repo_url repo_path repo_name i=0
     local sl s_label s_val s_total=0 s_err_total=0
     local -a st_behind=() st_err=()
     local tmpd bgfd
@@ -595,11 +592,8 @@ cup() {
         set +m
         ( python3 -B "$ARCH_CONFIG_PATH/helpers/betterfox.py" check > "$tmpd/betterfox" || touch "$tmpd/betterfox.failed" ) </dev/null &
         for (( i = 0; i < ${#CLONE_REPOS[@]}; i++ )); do
-            IFS='|' read -r repo_url repo_dest <<< "${CLONE_REPOS[$i]}"
-            repo_path="${repo_dest/#\~/$HOME}"
-            repo_name="${repo_url##*/}"
-            repo_name="${repo_name%.git}"
-            ( _git_behind_status "$repo_path/$repo_name" "$repo_name" > "$tmpd/repo.$i" ) </dev/null &
+            _repo_entry "${CLONE_REPOS[$i]}"
+            ( _git_behind_status "$repo_path" "$repo_name" "$repo_url" > "$tmpd/repo.$i" ) </dev/null &
         done
         ( _git_behind_status "$ARCH_CONFIG_PATH" "arch-config" > "$tmpd/arch" ) </dev/null &
         wait
@@ -770,34 +764,32 @@ upf() {
 }
 
 upc() {
+    local issue
     printfc "$NORD_BLUE" "\n>Config Sync"
-    if git -C "$ARCH_CONFIG_PATH" pull --rebase --autostash; then
-        printfc "$NORD_GREEN" "Config synced"
-        echo ""
-        printfc "$NORD_YELLOW" "Run 'reload' to apply changes"
-    else
-        printfc "$NORD_RED" "Sync failed"
+    if ! issue=$(_git_update_check "$ARCH_CONFIG_PATH") ||
+       ! git -C "$ARCH_CONFIG_PATH" pull --rebase --autostash ||
+       ! issue=$(_git_update_check "$ARCH_CONFIG_PATH"); then
+        printfc "$NORD_RED" "Sync failed%s" "${issue:+: $issue}"
         return 1
     fi
+    printfc "$NORD_GREEN" "Config synced"
+    echo ""
+    printfc "$NORD_YELLOW" "Run 'reload' to apply changes"
 }
 
 uprep() {
     printfc "$NORD_BLUE" "\n>Repo Sync"
     local found=false updated=0 failed=0 i=0
-    local entry repo_url repo_dest repo_path repo_name
+    local repo_url repo_path repo_name issue
     local sl s_label s_val
     local tmpd bgfd
     tmpd=$(mktemp -d) || return 1
     exec {bgfd}< <(
         set +m
         for (( i = 0; i < ${#CLONE_REPOS[@]}; i++ )); do
-            IFS='|' read -r repo_url repo_dest <<< "${CLONE_REPOS[$i]}"
-            repo_path="${repo_dest/#\~/$HOME}"
-            repo_name="${repo_url##*/}"
-            repo_name="${repo_name%.git}"
-            repo_path="$repo_path/$repo_name"
-            if [[ -d "$repo_path/.git" ]]; then
-                ( _git_behind_status "$repo_path" "$repo_name" > "$tmpd/repo.$i" ) </dev/null &
+            _repo_entry "${CLONE_REPOS[$i]}"
+            if [[ -e $repo_path || -L $repo_path ]]; then
+                ( _git_behind_status "$repo_path" "$repo_name" "$repo_url" > "$tmpd/repo.$i" ) </dev/null &
             fi
         done
         wait
@@ -806,15 +798,12 @@ uprep() {
     exec {bgfd}<&-
 
     for (( i = 0; i < ${#CLONE_REPOS[@]}; i++ )); do
-        IFS='|' read -r repo_url repo_dest <<< "${CLONE_REPOS[$i]}"
-        repo_path="${repo_dest/#\~/$HOME}"
-        repo_name="${repo_url##*/}"
-        repo_name="${repo_name%.git}"
-        repo_path="$repo_path/$repo_name"
+        _repo_entry "${CLONE_REPOS[$i]}"
 
-        if [[ -d "$repo_path/.git" ]]; then
+        if [[ -e $repo_path || -L $repo_path || -f $tmpd/repo.$i ]]; then
             found=true
-            sl=$(< "$tmpd/repo.$i")
+            sl='|no result'
+            [[ ! -s $tmpd/repo.$i ]] || sl=$(< "$tmpd/repo.$i")
             IFS='|' read -r s_label s_val <<< "$sl"
             if [[ ! $s_val =~ ^[0-9]+$ ]]; then
                 printfc "$NORD_RED" "Check failed for %s (%s)" "$repo_name" "$s_val"
@@ -824,11 +813,13 @@ uprep() {
                 continue
             fi
             printfc "$NORD_YELLOW" "Pulling %s..." "$repo_name"
-            if git -C "$repo_path" rebase --autostash '@{u}'; then
+            if issue=$(_git_update_check "$repo_path" "$repo_url") &&
+               git -C "$repo_path" rebase --autostash '@{u}' &&
+               issue=$(_git_update_check "$repo_path"); then
                 printfc "$NORD_GREEN" "Updated %s" "$repo_name"
                 ((updated+=1))
             else
-                printfc "$NORD_RED" "Failed to update %s." "$repo_name"
+                printfc "$NORD_RED" "Failed to update %s%s" "$repo_name" "${issue:+: $issue}"
                 ((failed+=1))
             fi
         fi

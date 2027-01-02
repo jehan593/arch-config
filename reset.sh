@@ -257,11 +257,7 @@ _reset_chaotic || _record_failure "Failed to remove tracked Chaotic-AUR configur
 printfc "$BLUE" "\n>Cloned Repos\n"
 
 for entry in "${CLONE_REPOS[@]}"; do
-    IFS='|' read -r repo_url repo_dest _ <<< "$entry"
-    repo_path="${repo_dest/#\~/$HOME}"
-    repo_name="${repo_url##*/}"
-    repo_name="${repo_name%.git}"
-    repo_path="$repo_path/$repo_name"
+    _repo_entry "$entry"
 
     if [[ -d "$repo_path" ]]; then
         if ! _repo_removal_check "$repo_path" "$repo_url"; then

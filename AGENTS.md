@@ -1,18 +1,34 @@
 # Arch configuration
 
+**Check Git history before every change.** Read the commit messages and diffs
+that explain the affected behavior. Check the tests and the owner's standing
+preferences to see which failures earlier fixes prevent and why alternatives
+were dropped. Revisit a decision or retry a discarded approach only when the
+owner asks or new evidence warrants it. Explain what changed and verify that
+the earlier failures stay fixed.
+
+Keep changes proportional to the task. Reuse existing configuration and shared
+helpers. Never duplicate a workflow or add speculative fallbacks, abstractions
+or recovery paths. Preserve safeguards for user data, later edits and failed
+installs. Review the diff and remove unnecessary changes. Leave working code
+alone when the only benefit is fewer lines.
+
 ## Current implementations only
 
 Never add or retain backward compatibility code for superseded implementations.
 Remove obsolete branches, aliases, paths, file formats, migrations and cleanup
 steps when replacing an implementation. Update callers, tests and documentation
 in the same change. Keep backup, recovery and reset behavior for the current
-implementation. Leave files from retired implementations untouched.
+implementation. Leave files from retired implementations untouched. If the
+owner authorizes a one-time migration, back up the data, convert it outside the
+repository and verify that the current implementation can use it.
 
 ## Reviews
 
 For project-wide reviews, check both twin projects and all three external
-references. For focused reviews, use the relevant projects. Read the scripts
-or settings behind each recommendation.
+references. For focused reviews, use the relevant projects. Read the scripts,
+settings and tests behind each recommendation. Keep reviews read-only unless
+changes are requested. Do not run upstream scripts during a review.
 
 ## Twin projects
 
@@ -32,6 +48,10 @@ Use these projects to evaluate ideas and trade-offs for this setup.
 - [LinUtil](https://github.com/ChrisTitusTech/linutil) covers Arch provisioning, package management and maintenance.
 
 ## Verification
+
+Run `bash -n` on each changed Bash file and use the [offline tests](README.md#offline-tests)
+for behavior changes. Use the isolated installer test for setup and reset.
+Distinguish simulated results from checks on the live machine.
 
 Check whether a suggestion works on Arch with the installed desktop and app
 versions. Distinguish a matching configuration file from a verified effect.

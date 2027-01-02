@@ -259,16 +259,12 @@ fi
 printfc "$BLUE" "\n>Cloning Repos\n"
 
 for entry in "${CLONE_REPOS[@]}"; do
-    IFS='|' read -r repo_url repo_dest <<< "$entry"
-    repo_path="${repo_dest/#\~/$HOME}"
-    repo_name="${repo_url##*/}"
-    repo_name="${repo_name%.git}"
-    repo_path="$repo_path/$repo_name"
+    _repo_entry "$entry"
 
-    if [[ -d "$repo_path/.git" ]]; then
+    if _repo_matches "$repo_path" "$repo_url"; then
         printfc "$GREEN" "%s already cloned at %s" "$repo_name" "${repo_path/#$HOME/\~}"
-    elif [[ -e "$repo_path" ]]; then
-        printfc "$YELLOW" "Destination %s already exists, skipping %s" "${repo_path/#$HOME/\~}" "$repo_name"
+    elif [[ -e $repo_path || -L $repo_path || -L ${repo_path%/*} ]]; then
+        printfc "$YELLOW" "Unexpected destination %s, skipping %s" "${repo_path/#$HOME/\~}" "$repo_name"
     else
         printfc "$YELLOW" "Cloning %s..." "$repo_name"
         if git clone --depth 1 "$repo_url" "$repo_path"; then

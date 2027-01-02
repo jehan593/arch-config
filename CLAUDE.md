@@ -2,17 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Follow [AGENTS.md](AGENTS.md) for project rules, review guidance and reference projects.
-Never add or retain backward compatibility code for superseded implementations.
+Follow [AGENTS.md](AGENTS.md) for project rules, including the Git history check before every change, proportional edits and the ban on backward compatibility code.
 
 ## What this is
 
-Personal Arch Linux dotfiles/provisioning repo (Cinnamon/GNOME desktop, Nord theme). `setup.sh` provisions a fresh machine (packages, symlinks, theme, systemd rules); `reset.sh` is its mirror-image undo. Everything else is either a file that gets symlinked/copied into place, or a standalone CLI tool installed to `/usr/local/bin`.
+Personal Arch Linux configuration for Cinnamon with the Nord theme. `setup.sh` installs packages, links dotfiles and tools, and configures the desktop and system. `reset.sh` selectively undoes managed changes while preserving local edits.
 
 ## Layout
 
 ```
-setup.sh / reset.sh   entry points, mirror each other section-by-section
+setup.sh / reset.sh   provisioning and selective reset
 helpers/              flat — every shared helper AND every per-tool helper, side by side, no subfolders
 tools/                flat — every entry-point script, no subfolders
 home/                 mirrors $HOME exactly; every file here gets symlinked to the matching path under ~
@@ -24,11 +23,8 @@ There is no per-tool subfolder convention (that was tried and abandoned) — `he
 
 ## Commands
 
-See [Offline tests](README.md#offline-tests) for the tweak, settings, reliability and isolated installer suites. Verification is:
-
-- **Syntax check after any edit**: `bash -n <file>` on every script touched.
-- **Isolated reproduction**: for behavior that's hard to verify live (sudo paths, systemd units, fzf pickers), source the relevant helper in a throwaway `bash -c '...'` snippet and assert on output rather than trusting the read.
-- **Live dry run** where safe: `bash setup.sh` / `bash reset.sh` actually mutate the system (packages, `/etc`, systemd, sudoers) — don't run them speculatively; reason from the mirrored logic in `link-helpers.sh` instead.
+- Follow the [verification rules](AGENTS.md#verification) and [offline tests](README.md#offline-tests). Running `setup.sh` or `reset.sh` directly changes the live system. Use `bash tests/installer.sh` to exercise both in Bubblewrap.
+- For sudo paths, systemd units and fzf pickers, use disposable fixtures and assert on output and exit status.
 - To pick up `.bashrc` changes in the current shell: `source ~/.bashrc` (aliased to `reload`).
 
 ## Architecture
@@ -39,9 +35,9 @@ See [Offline tests](README.md#offline-tests) for the tweak, settings, reliabilit
 - `_each_home_file` walks `home/` and calls a caller-defined `_home_file_action(src, target)` — setup symlinks, reset removes-and-restores-backup.
 - `_each_tool_file` walks `tools/*.sh` and calls `_tool_file_action(name, src)` — setup symlinks into `/usr/local/bin/<name>` (name = filename minus `.sh`), reset unlinks.
 
-Each script (`setup.sh`/`reset.sh`) defines its own version of these three callback functions right before invoking the walker — read both definitions together when changing install/uninstall behavior, since they're expected to mirror each other exactly (see "reset counterparts" convention below).
+Read each callback in both scripts when changing link behavior. Reset only removes links that still point to the managed source.
 
-**Printing.** One primitive, `printfc "$COLOR" "fmt" [args]` (or `printfc -n ...` for no trailing newline), defined in `helpers/printer.sh`. No `info`/`ok`/`err` wrapper functions — callers pass the color directly. Helpers themselves are print-free: they emit data on stdout and return status codes, and the entry point that sourced them owns all user-facing output. Two separate color files, picked by lifecycle stage:
+**Printing.** Use `printfc "$COLOR" "fmt" [args]` (or `printfc -n ...` for no trailing newline) from `helpers/printer.sh`. Pass the color directly. Choose the color file by lifecycle stage.
 - `helpers/colors-standard.sh` (plain ANSI) — used only by `setup.sh`/`reset.sh`, which run *before* the Nord theme exists.
 - `helpers/colors-nord.sh` (Nord truecolor) — used by everything else (`tools/*.sh`, `home/.bashrc`).
 
@@ -56,9 +52,9 @@ Semantic mapping (don't invent a new category, e.g. a separate "info" color — 
 
 ## Conventions to hold new/edited code to
 
-- **Reset counterparts must actually mirror setup.** Any setup step that installs/creates something needs a matching reset step undoing exactly that, referencing the same shared path/list variables (`helpers/pkg-list.sh`, `helpers/theme-settings.sh`, `helpers/repo-list.sh`) — never a re-typed literal. `reset.sh`'s package-removal step is intentionally informational (prints a manual-removal list), not automatic — don't make it silently `pacman -R` things.
+- **Pair setup changes with a selective reset.** Undo only what setup managed. Preserve existing files, later edits and backups. Keep removal of the dependency and theme package lists manual. The Chaotic-AUR cleanup separately tracks the keyring and mirrorlist packages setup added.
 - **Executable bits are committed.** `tools/*.sh` must be `100755` in git, not just locally `chmod +x`'d — otherwise a fresh clone breaks the `/usr/local/bin` symlinks.
 - **sudo failure must not fall through.** Any function that shells out to `sudo` and has logic after the failure branch needs an explicit `return 1` on failure — otherwise stale/partial state below can print a contradicting success message (this has been a recurring real bug in `.bashrc` functions like `cup`/`upp`). Prefer `if cmd; then ... else ...; fi` over checking `$?` afterward.
 - **Color legibility**: use the normal-intensity 8-color ANSI codes or Nord truecolor as already defined, not bright-ANSI variants (`\e[90m`-`\e[97m`) or ad hoc truecolor — this repo's Nord palette is a deliberate exception already accounted for in `colors-nord.sh`, don't add more one-off hex escapes beside it. The one bright-ANSI exception is `BLUE` in `colors-standard.sh`, which is `\e[1;94m` so setup/reset section headers stay readable on dark palettes without depending on the terminal's bold-becomes-bright setting.
-- **Helpers don't print.** Only entry points (`tools/*.sh`, `home/.bashrc`, `setup.sh`/`reset.sh`) produce user-facing output. A helper function returns data (echo to stdout) plus an exit status, and the caller formats/prints it — e.g. `_test_dependencies` echoes missing command names one per line and returns non-zero; each caller captures that and prints the `Missing dependency:` lines itself.
+- **Keep helper output usable by callers.** Keep new helpers print-free. Return data on stdout and signal failures through exit status, as `_test_dependencies` does. Entry points format the messages. Existing shared setup and reset routines report progress and accumulate failures through `_record_failure`.
 - **Single source of truth**: a value needed by both a setup path and its reset counterpart (package lists, gsettings schema/key pairs, tool paths) lives once in a shared helper file both read, never duplicated.

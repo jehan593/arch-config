@@ -146,6 +146,41 @@ source helpers/colors-nord.sh
     [[ ! -e $dest && -f $profile && -z $interfaces ]]
 ) >/dev/null
 
+# Exercise WPM imports with a private unit directory and no live services.
+(
+    units="$tmp/units"
+    mkdir "$units"
+    source <(sed -n '/^wpm_add() {/,/^}/ { s|/etc/systemd/system|$units|g; p; }' tools/wpm.sh)
+    _wpm_set_paths "$tmp/wpm"
+    BINARY_PATH=/usr/bin/wireproxy
+    ss() { :; }
+    systemctl() { echo "$*" >> "$tmp/services"; }
+    wireproxy() { [[ $1 == --configtest && $2 == -c ]] && grep -Fxq '[Interface]' "$3"; }
+    input="$tmp/input.conf"
+    printf '[Interface]\n# BindAddress = ignored\n' > "$input"
+    wpm_add plain "$input" 1080
+    grep -Fxq 'BindAddress = 127.0.0.1:1080' "$CONF_DIR/plain.conf"
+    grep -Fxq 'restart plain-wpm' "$tmp/services"
+    printf ' [Socks5]\r\n BindAddress=0.0.0.0:5000\r\nUsername = example\r\n' >> "$input"
+    cp "$input" "$tmp/source.conf"
+    wpm_add imported "$input" 1081
+    cmp "$input" "$tmp/source.conf"
+    saved="$CONF_DIR/imported.conf"
+    [[ $(stat -c %a "$saved") == 600 && $(grep -ic '^ *BindAddress' "$saved") == 1 ]]
+    grep -Fxq 'BindAddress = 127.0.0.1:1081' "$saved"
+    grep -Fxq 'Username = example' "$saved"
+    : > "$tmp/services"
+    if wpm_add rejected "$input" 1081; then exit 1; fi
+    for extra in '[Socks5]' 'BindAddress = 127.0.0.1:1082'; do
+        cp "$tmp/source.conf" "$input"
+        echo "$extra" >> "$input"
+        if wpm_add rejected "$input" 1082; then exit 1; fi
+    done
+    echo invalid > "$input"
+    if wpm_add rejected "$input" 1082; then exit 1; fi
+    [[ ! -e $CONF_DIR/rejected.conf && ! -e $units/rejected-wpm.service && ! -s $tmp/services ]]
+) >/dev/null
+
 # Real local clones, no GitHub or credentials.
 origin="$tmp/origin"
 repo="$tmp/clone"
@@ -219,7 +254,7 @@ printf '{"defaultTheme":"%s","keep":2}\n' "$_T3_THEME_ID" > "$T3_THEME_SETTINGS"
 _restore_t3_theme > "$tmp/theme"
 jq -e '.keep == 2 and .defaultTheme == "old"' "$T3_THEME_SETTINGS" >/dev/null
 
-source <(sed -n '/^_init_starship() {/,/^}/p; /^_show_betterfox() {/,/^}/p; /^_git_behind_status() {/,/^}/p; /^_print_pkg_updates() {/,/^}/p; /^cup() {/,/^}/p; /^uprep() {/,/^}/p; /^upp() {/,/^}/p; /^upall() {/,/^}/p' home/.bashrc)
+source <(sed -n '/^_init_starship() {/,/^}/p; /^_show_betterfox() {/,/^}/p; /^_git_behind_status() {/,/^}/p; /^_print_pkg_updates() {/,/^}/p; /^cup() {/,/^}/p; /^upc() {/,/^}/p; /^uprep() {/,/^}/p; /^upp() {/,/^}/p; /^upall() {/,/^}/p' home/.bashrc)
 mkdir "$tmp/bin"
 export PATH="$tmp/bin:$PATH" XDG_CACHE_HOME="$tmp/cache"
 cat > "$tmp/bin/starship" <<'MOCK'
@@ -247,12 +282,73 @@ checkupdates() { echo "demo 1 -> 2"; }
 pacman() { echo "extra demo"; }
 _print_pkg_updates "$tmp" > "$tmp/log"
 [[ $PKG_UPDATE_COUNT == 1 ]]
+
+(
+    export GIT_ALLOW_PROTOCOL=file ARCH_CONFIG_PATH="$tmp/config"
+    export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.org
+    export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.org
+    git clone -q "$origin" "$ARCH_CONFIG_PATH"
+    repo="$HOME/my repos/origin"
+    git clone -q "$origin" "$repo"
+    python3() { :; }
+    # Refuse an unrelated clone or tracking remote before fetching anything.
+    CLONE_REPOS=("$tmp/wrong/origin.git|~/my repos")
+    for step in cup uprep; do
+        if "$step" > "$tmp/log"; then exit 1; fi
+        grep -q 'unexpected checkout' "$tmp/log"
+        [[ ! -e $repo/.git/FETCH_HEAD ]]
+    done
+    CLONE_REPOS=("$origin.git|~/my repos")
+    ln -s "$HOME/my repos" "$HOME/linked"
+    if _repo_matches "$HOME/linked/origin" "$origin"; then exit 1; fi
+    branch=$(git -C "$repo" branch --show-current)
+    git -C "$repo" remote add other "$origin"
+    git -C "$repo" config "branch.$branch.remote" other
+    if uprep > "$tmp/log"; then exit 1; fi
+    grep -q 'tracking origin' "$tmp/log"
+    [[ ! -e $repo/.git/FETCH_HEAD ]]
+    git -C "$repo" config "branch.$branch.remote" origin
+
+    # Non-conflicting edits survive both updates.
+    echo extra > "$origin/extra"
+    git -C "$origin" add extra
+    git -C "$origin" commit -qm extra
+    for path in "$repo" "$ARCH_CONFIG_PATH"; do echo local > "$path/file"; done
+    upc > "$tmp/log" 2>&1
+    grep -q reload "$tmp/log"
+    uprep > "$tmp/log" 2>&1
+    grep -q 'Updated origin' "$tmp/log"
+    for path in "$repo" "$ARCH_CONFIG_PATH"; do
+        [[ $(< "$path/file") == local && -f $path/extra ]]
+    done
+
+    # A successful Git exit can still leave an unmerged index and a stash.
+    echo upstream > "$origin/file"
+    git -C "$origin" commit -qam conflict
+    for step in upc uprep upc uprep cup; do
+        if "$step" > "$tmp/log" 2>&1; then exit 1; fi
+        grep -q 'unresolved conflicts' "$tmp/log"
+        if grep -Eq 'reload|Config synced|Updated origin|All repos up to date' "$tmp/log"; then exit 1; fi
+    done
+    for path in "$repo" "$ARCH_CONFIG_PATH"; do
+        [[ -n $(git -C "$path" ls-files -u) && $(git -C "$path" show 'stash@{0}:file') == local ]]
+    done
+)
+
 # A local branch with no upstream should include Git's reason.
 git -C "$repo" branch --unset-upstream
 diagnostic=$(LC_ALL=C _git_behind_status "$repo" clone)
 [[ $diagnostic == 'clone|upstream check failed: '*upstream* ]]
-CLONE_REPOS=("$tmp/clone|$tmp")
-git() { echo "fatal: network unreachable https://user:secret@example.org/x" >&2; return 1; }
+CLONE_REPOS=("$origin|~/check")
+git clone -q "$origin" "$HOME/check/origin"
+ARCH_CONFIG_PATH="$repo"
+git() {
+    if [[ ${3:-} == fetch ]]; then
+        echo "fatal: network unreachable https://user:secret@example.org/x" >&2
+        return 1
+    fi
+    command git "$@"
+}
 if uprep > "$tmp/log"; then exit 1; fi
 grep -q "fetch failed: fatal: network unreachable" "$tmp/log"
 if grep -q secret "$tmp/log"; then exit 1; fi
