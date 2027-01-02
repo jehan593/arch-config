@@ -6,6 +6,7 @@ export HOME=$(mktemp -d)
 trap 'rm -rf -- "$HOME"' EXIT
 python3 - "$HOME" <<'PY'
 from pathlib import Path
+from unittest.mock import patch
 import runpy, sys, json
 root = Path(sys.argv[1])
 grub = runpy.run_path("helpers/grub-tweak.py")
@@ -20,25 +21,50 @@ theme.mkdir(parents=True)
 (theme / "theme.txt").write_text("nord")
 (theme / ".arch-config-managed").write_text("arch-config\n")
 block = grub["replace_block"]
-defaults.write_text(block("", "grub-settings", grub["theme_settings"](theme)))
+original_defaults = "GRUB_DISABLE_RECOVERY=true\n"
+defaults.write_text(block(original_defaults, "grub-settings", grub["theme_settings"](theme)))
+assert "GRUB_DISABLE_RECOVERY=false\n" in defaults.read_text()
 generated = """set timeout=-1
 set timeout_style=menu
 set theme=($root)/grub/themes/arch-config-nord/theme.txt
 ### BEGIN /etc/grub.d/10_linux ###
-menuentry 'Linux' {
-    linux /vmlinuz root=/dev/test
+menuentry 'Linux' $menuentry_id_option 'gnulinux-simple-test' {
+    linux /vmlinuz root=/dev/test quiet splash loglevel=3 systemd.unit=graphical.target
+    initrd /microcode.img /initramfs.img
+}
+submenu 'Advanced' {
+    menuentry 'Maintenance' $menuentry_id_option 'gnulinux-linux-recovery-test' {
+        linux /vmlinuz root=/dev/test single
+        initrd /microcode.img /initramfs.img
+    }
+    menuentry 'Another kernel' --id 'gnulinux-other-advanced-test' {
+        linuxefi /other root=LABEL=system
+    }
+    menuentry 'Another rescue' --id 'gnulinux-other-recovery-test' {
+        linuxefi /other root=LABEL=system systemd.unit=rescue.target
+    }
 }
 ### END /etc/grub.d/10_linux ###
 """
 entry = block("", "grub-tty", grub["tty_entry"](generated))
+assert "linux /vmlinuz root=/dev/test systemd.unit=multi-user.target\n" in entry
+assert "initrd /microcode.img /initramfs.img" in entry
+assert "menuentry_id_option" not in entry
+alternate = generated.replace("linux /vmlinuz root=/dev/test quiet splash loglevel=3 systemd.unit=graphical.target",
+    """linuxefi /other rd.luks.name=test=crypt rootflags="subvol=quiet splash data" quiet loglevel=7 -- quiet""")
+assert ('linuxefi /other rd.luks.name=test=crypt rootflags="subvol=quiet splash data" '
+        'loglevel=7 systemd.unit=multi-user.target -- quiet') in grub["tty_entry"](alternate)
 custom.write_text(grub["HEADER"] + entry)
 custom.chmod(0o755)
 cfg.write_text(generated + entry)
 assert status(cfg, source) == "applied"
 for path, old, new, reason in (
     (defaults, "=-1", "=5", "GRUB settings"),
+    (defaults, "RECOVERY=false", "RECOVERY=true", "GRUB settings"),
     (custom, "multi-user", "graphical", "TTY entry"),
     (cfg, "multi-user", "graphical", "generated TTY"),
+    (cfg, "single", "single systemd.unit=graphical.target", "missing rescue entry for /vmlinuz"),
+    (cfg, "other-recovery", "other-advanced", "missing rescue entry for /other"),
     (cfg, "=-1", "=1", "timeout"),
     (theme / "theme.txt", "nord", "edited", "theme.txt"),
 ):
@@ -52,8 +78,34 @@ assert "later assignment to GRUB_TIMEOUT" in status(cfg, source)
 defaults.write_text(original)
 custom.chmod(0o644)
 assert "disabled" in status(cfg, source)
+custom.chmod(0o755)
 cfg.unlink()
 assert "missing grub.cfg" in status(cfg, source)
+cfg.write_text(generated + entry)
+
+# A later override can suppress native recovery. Reject that menu before
+# installing it and restore the original files, including custom entries.
+original_custom = grub["HEADER"] + "# user entry\n"
+defaults.write_text(original_defaults)
+custom.write_text(original_custom)
+with patch("subprocess.check_output", return_value=generated.replace("single", "quiet")) as generate, \
+        patch("subprocess.run") as install:
+    try:
+        grub["manage"]("apply", cfg, source)
+    except ValueError as error:
+        assert "rescue entry" in str(error)
+    else:
+        raise AssertionError("installed a menu without recovery")
+    install.assert_not_called()
+    assert defaults.read_text() == original_defaults and custom.read_text() == original_custom
+    generate.return_value = generated
+    grub["manage"]("apply", cfg, source)
+    assert defaults.read_text() == original and custom.read_text() == original_custom + entry
+    generate.return_value = generated + entry
+    grub["manage"]("apply", cfg, source)
+    install.assert_called_once_with(["grub-mkconfig", "-o", str(cfg)], check=True)
+    grub["manage"]("revert", cfg, source)
+    assert defaults.read_text() == original_defaults and custom.read_text() == original_custom
 
 module = runpy.run_path("helpers/tweak-files.py")
 manage = module["manage"]

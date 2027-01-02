@@ -109,13 +109,13 @@ reset.sh      Uninstaller
 ### Optional system tweaks
 
 Setup and reset leave these settings alone. Revert them before uninstalling
-the tools if desired. Apply overwrites the entire target file and revert
-deletes it, including local edits. Restart the affected application after
-changing policies.
+the tools if desired. For application policies, apply overwrites the entire
+target file and revert deletes it, including local edits. Restart the affected
+application after changing policies.
 
 | ID | Effect |
 |---|---|
-| 03 | GRUB Nord theme, indefinite menu timeout, OS prober and a TTY boot entry |
+| 03 | GRUB Nord theme, indefinite menu timeout, OS prober, verbose TTY and recovery entries |
 | 08 | Chrome preloading, online spell checking, Talk to Type and Tab Compare off. Nord and uBlock Origin Lite pinned by default with Complete filtering |
 | 09 | Brave privacy policies including VPN, Leo and local AI off, and Nord |
 | 10 | Firefox policies, Nord and uBlock Origin. **Every startup clears custom trusted sites. Reverting cannot recover them.** |
@@ -127,10 +127,22 @@ To restore the browser defaults for these two settings, remove
 `NetworkPredictionOptions` and `SpellCheckServiceEnabled` from the Chrome
 policy template and reapply `twk 08`. Use `twk -r 08 09` to remove both policy files.
 
-GRUB status compares the managed settings, executable custom entry script,
-theme assets and generated menu against the expected configuration.
-It cannot verify which configuration the firmware will boot. Use `twk -r 03`
-to remove the managed GRUB changes.
+Run `twk 03` to add or refresh the troubleshooting entries. The normal Linux
+entry keeps its kernel arguments.
+
+- **TTY** copies the first regular local Linux entry and boots to a text login
+  with the usual system services. It removes `quiet`, `splash` and reduced
+  console log levels (`loglevel=0` through `6`) from the copy.
+- **Recovery mode** uses GRUB's built-in entry for each local kernel, usually
+  under **Advanced options**. It starts a minimal system with a root shell
+  (`rescue.target`). Have the root password ready. Networking may need to be
+  started manually. Keep essential boot options such as disk unlock parameters
+  in `GRUB_CMDLINE_LINUX`. GRUB omits `GRUB_CMDLINE_LINUX_DEFAULT` in recovery.
+
+GRUB status checks the managed settings, executable custom entry script,
+theme assets and generated menu. It cannot verify which configuration the
+firmware will boot or whether a kernel starts. Use `twk -r 03` to remove the
+managed changes and restore the previous recovery setting.
 
 Status reflects local configuration. Partial means a modified or
 incomplete configuration. The picker and `twk --list` show missing or changed

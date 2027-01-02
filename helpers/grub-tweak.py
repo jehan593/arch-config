@@ -10,6 +10,9 @@ import sys
 DEFAULTS = Path("/etc/default/grub")
 CUSTOM = Path("/etc/grub.d/40_custom")
 HEADER = '#!/bin/sh\nexec tail -n +3 "$0"\n'
+KERNEL = re.compile(r"^[ \t]*linux(?:efi|16)?[ \t]+[^\n]+", re.M)
+RECOVERY = re.compile(r"-recovery-|--class\s+recovery\b")
+RESCUE_ARGS = {"single", "s", "S", "1", "rescue", "systemd.unit=rescue.target"}
 
 
 def replace_block(text, name, body):
@@ -25,34 +28,69 @@ def replace_block(text, name, body):
     return text + ("\n" if text and not text.endswith("\n") and block else "") + block
 
 
-def tty_entry(config):
+def linux_entries(config):
     # Only consider local kernels, never entries from os-prober or 40_custom.
     section = re.search(r"(?ms)^### BEGIN [^\n]*/10_linux ###\n(.*?)^### END [^\n]*/10_linux ###", config)
     if not section:
         raise ValueError("No local 10_linux section in generated GRUB config")
-    entries = re.finditer(
+    return re.finditer(
         r"""^(?P<indent>[ \t]*)menuentry\s+(?P<title>'[^'\n]*'|"[^"\n]*"|\S+)(?P<opts>[^\n]*\{)[ \t]*\n(?P<body>.*?)^(?P=indent)\}[ \t]*$""",
         section[1], re.M | re.S)
-    for entry in entries:
+
+
+def missing_recovery(config):
+    kernels, recovery = set(), set()
+    for entry in linux_entries(config):
+        for line in KERNEL.findall(entry["body"]):
+            _, image, *args = shlex.split(line)
+            if not RECOVERY.search(entry["opts"]):
+                kernels.add(image)
+                continue
+            # GRUB's default 'single' selects rescue.target on systemd.
+            if "--" in args:
+                args = args[:args.index("--")]
+            targets = [arg for arg in args if arg.startswith("systemd.unit=")
+                       or arg in RESCUE_ARGS or arg in ("emergency", "-b", "2", "3", "4", "5")]
+            if targets and targets[-1] in RESCUE_ARGS:
+                recovery.add(image)
+    return sorted(kernels - recovery)
+
+
+def tty_kernel(match):
+    line = match[0].rstrip()
+    if line.endswith("\\"):
+        raise ValueError("Cannot safely edit a continued kernel command")
+    # Read decoded arguments but copy the original GRUB quoting and escapes.
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    kept, tail = [], ""
+    end = 0
+    for index, arg in enumerate(lexer):
+        start, end = end, lexer.instream.tell()
+        if index >= 2:  # Leave the command and kernel path alone.
+            if arg == "--":
+                tail = " " + line[start:]
+                break
+            if (arg in ("quiet", "splash") or re.fullmatch(r"loglevel=[0-6]", arg)
+                    or arg.startswith("systemd.unit=")):
+                continue
+        kept.append(line[start:end])
+    return "".join(kept).rstrip() + " systemd.unit=multi-user.target" + tail
+
+
+def tty_entry(config):
+    for entry in linux_entries(config):
         opts, body = entry["opts"], entry["body"]
-        if re.search(r"-(recovery|fallback)-|--class\s+recovery\b", opts):
+        if RECOVERY.search(opts) or "-fallback-" in opts:
             continue
-        kernel = re.compile(r"^([ \t]*linux(?:efi|16)?[ \t]+[^\n]+)", re.M)
-        if not kernel.search(body):
+        if not KERNEL.search(body):
             continue
         # Avoid duplicating the source menu ID, including its conditional option.
         opts = re.sub(r"""(?:\$menuentry_id_option|--id)(?:=|\s+)(?:'[^']*'|"[^"]*"|\S+)""", "", opts)
-        def change_target(match):
-            line = match[1].rstrip()
-            if line.endswith("\\"):
-                raise ValueError("Cannot safely edit a continued kernel command")
-            target = "systemd.unit=multi-user.target"
-            unit = r"(?<!\S)systemd\.unit=\S+"
-            return re.sub(unit, target, line) if re.search(unit, line) else line + " " + target
-
         title = entry["title"]
         title = title[1:-1] if title.startswith(("'", '"')) else title
-        return f"menuentry {shlex.quote(title + ' (TTY)')}{opts}\n" + kernel.sub(change_target, body) + "}"
+        return f"menuentry {shlex.quote(title + ' (TTY)')}{opts}\n" + KERNEL.sub(tty_kernel, body) + "}"
     raise ValueError("No supported local Linux boot entry found")
 
 
@@ -60,6 +98,7 @@ def theme_settings(theme):
     return "\n".join([
         "GRUB_THEME=" + shlex.quote(str(theme / "theme.txt")),
         "GRUB_TIMEOUT=-1", "GRUB_TIMEOUT_STYLE=menu", "GRUB_DISABLE_OS_PROBER=false",
+        "GRUB_DISABLE_RECOVERY=false",
     ])
 
 
@@ -113,6 +152,8 @@ def status(cfg, source):
                 issues.append("missing or changed TTY entry")
             if replace_block(config, "grub-tty", entry) != config:
                 issues.append("stale generated TTY entry")
+            if missing := missing_recovery(config):
+                issues.append("missing rescue entry for " + ", ".join(missing))
         return "partial|" + ", ".join(issues) if issues else "applied"
     except OSError:
         return "unknown"
@@ -156,6 +197,8 @@ def manage(mode, cfg, source):
         if apply:
             generated = subprocess.check_output(["grub-mkconfig"], text=True)
             entry = tty_entry(generated)
+            if missing := missing_recovery(generated):
+                raise ValueError("GRUB did not generate a rescue entry for " + ", ".join(missing))
         updated = replace_block(custom if had_custom or not apply else HEADER, "grub-tty", entry)
         if updated != custom:
             wrote_custom = True

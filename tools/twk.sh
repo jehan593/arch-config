@@ -827,10 +827,12 @@ _twk_revert_grub() {
 _twk_preview_grub() {
     printfc "$NORD_BLUE" "\nPreview: GRUB Tweak\n"
     if [[ "$TWK_MODE" == revert ]]; then
-        printfc "$NORD_SNOW_1" "  - Remove the managed TTY entry, settings and theme. Keep other settings and themes."
+        printfc "$NORD_SNOW_1" "  - Remove the managed TTY entry, settings and theme. Restore the original recovery setting."
     else
         printfc "$NORD_SNOW_1" "  - Install Nord beside existing themes, show the menu indefinitely and enable os-prober"
-        printfc "$NORD_SNOW_1" "  - Copy the first local Linux boot entry for TTY mode (multi-user.target)"
+        printfc "$NORD_SNOW_1" "  - Copy the first local Linux entry for a text login with boot messages (multi-user.target)"
+        printfc "$NORD_SNOW_1" "  - Enable GRUB recovery for each local kernel (rescue.target, root password required)"
+        printfc "$NORD_SNOW_1" "  - Recovery uses GRUB_CMDLINE_LINUX and omits GRUB_CMDLINE_LINUX_DEFAULT"
     fi
     printfc "$NORD_SNOW_1" "  - Update %s when changed (override with TWK_GRUB_CFG)" "$TWK_GRUB_CFG"
 }
@@ -960,7 +962,7 @@ _twk_registry() {
     cat <<'EOF'
 01|Cinnamon Setup|Restore Cinnamon panel/layout, applets, default apps and Nemo/Xed defaults
 02|LightDM Setup|Set Slick Greeter layout, Nord themes, background, and Num Lock
-03|GRUB Tweak|Install Nord GRUB theme, disable timeout, enable OS prober, add TTY boot entry
+03|GRUB Tweak|Install Nord, disable timeout, enable OS prober, add verbose TTY and recovery entries
 04|FDM loopback|OpenSnitch outbound rules for Free Download Manager
 05|OVD loopback|OpenSnitch outbound rules for Open Video Downloader and bundled helpers
 06|Firefox loopback|OpenSnitch outbound rules for Firefox
