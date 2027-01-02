@@ -260,6 +260,25 @@ PY2
     printf '%s\n' "$id"
 }
 
+_twk_install_clip_clear() {
+    local uuid=clip-clear@jehan593
+    local src="$TWEAKS_DIR/data/cinnamon/applets/$uuid" dest="$HOME/.local/share/cinnamon/applets/$uuid"
+    local file
+    for file in metadata.json settings-schema.json applet.js icons/{empty,full,cleared}.svg; do
+        if [[ ! -s $src/$file ]]; then
+            printfc "$NORD_RED" "Missing Clip Clear file: %s" "$src/$file"
+            return 1
+        fi
+    done
+    [[ -L $dest && $dest -ef $src ]] && return 0
+    if mkdir -p "${dest%/*}" && ln -sT -- "$src" "$dest"; then
+        printfc "$NORD_GREEN" "Linked Clip Clear to %s" "$dest"
+    else
+        printfc "$NORD_RED" "Could not link Clip Clear at %s. Keeping the current applet layout." "$dest"
+        return 1
+    fi
+}
+
 _twk_cinnamon_layout() {
     # Desired layout captured from this machine. Instance IDs are kept stable so
     # copied spice config filenames match. On rerun we preserve existing instance
@@ -285,7 +304,7 @@ panel1:right:20:AlwaysOn@krivetochka:20
 panel1:right:19:envycontrol@zamszowy:21
 panel1:right:9:betterlock:33
 panel1:left:2:grouped-window-list@cinnamon.org:41
-panel1:right:0:clipboard-eraser@Techcrafter:42
+panel1:right:0:clip-clear@jehan593:42
 EOF
 }
 
@@ -626,14 +645,14 @@ _twk_apply_cinnamon_setup() {
     # Install missing applets from Cinnamon Spices.
     local sp
     for sp in Cinnamenu@json color-picker@fmete system-controls@rcalixte AlwaysOn@krivetochka \
-        envycontrol@zamszowy betterlock force-quit@cinnamon.org clipboard-eraser@Techcrafter; do
+        envycontrol@zamszowy betterlock force-quit@cinnamon.org; do
         _twk_install_spice applet "$sp" || failed=1
     done
     _twk_patch_system_controls_hibernate || failed=1
 
     # Panel position + layout (removes extra applets, preserves existing IDs)
     _twk_ensure_gsetting org.cinnamon panels-enabled "['1:0:top']" || failed=1
-    _twk_apply_cinnamon_layout || failed=1
+    _twk_install_clip_clear && _twk_apply_cinnamon_layout || failed=1
 
     # Applet settings: copy only when the target config file is missing, so user
     # customizations survive reruns. Use the actual instance IDs in the layout.
@@ -772,7 +791,8 @@ _twk_preview_cinnamon_setup() {
     printfc "$NORD_BLUE" "\nPreview: Cinnamon Setup\n"
     printfc "$NORD_SNOW_1" "  - Set panel to top (org.cinnamon panels-enabled)"
     printfc "$NORD_SNOW_1" "  - Set enabled applets to the captured layout/order (removes extra applets; keeps existing instance IDs where present)"
-    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock, Clipboard Eraser"
+    printfc "$NORD_SNOW_1" "  - Install missing applets: Cinnamenu, color-picker, system-controls, Force Quit, AlwaysOn, envycontrol, betterlock"
+    printfc "$NORD_SNOW_1" "  - Link Clip Clear (previews and middle-click selection clearing on by default)"
     printfc "$NORD_SNOW_1" "  - Never start the screensaver on idle. Lock on sleep, leave screensaver locking off"
     printfc "$NORD_SNOW_1" "  - Use sound-theme-freedesktop for device connections, disconnections and notifications"
     printfc "$NORD_SNOW_1" "  - Disable volume feedback and clear session, workspace and window sounds"

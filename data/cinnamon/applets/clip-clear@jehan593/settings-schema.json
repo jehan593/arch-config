@@ -1,0 +1,14 @@
+{
+    "show-previews": {
+        "type": "switch",
+        "default": true,
+        "description": "Show previews",
+        "tooltip": "Copied text, links and file names may be visible in the tooltip and menu."
+    },
+    "clear-primary": {
+        "type": "switch",
+        "default": true,
+        "description": "Also clear the middle-click selection",
+        "tooltip": "When clearing the clipboard, also clear the text selected for middle-click paste."
+    }
+}

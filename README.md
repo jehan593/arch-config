@@ -135,10 +135,28 @@ to remove the managed GRUB changes.
 Status reflects local configuration. Partial means a modified or
 incomplete configuration. The picker and `twk --list` show missing or changed
 settings. Restart the browser and check its policy page to confirm enforcement.
-Cinnamon and LightDM are one-time actions. Cinnamon Setup (`twk 01`) places
-Clipboard Eraser first in the panel's right section. Click it to clear the
-current clipboard. Setup also uses CinnamonBg 1.0 to configure and verify
-the wallpaper slideshow for each monitor.
+Cinnamon and LightDM are one-time actions. Cinnamon Setup (`twk 01`) uses
+CinnamonBg 1.0 to configure and verify the wallpaper slideshow for each monitor.
+
+### Clip Clear
+
+`twk 01` links the [bundled Cinnamon applet](data/cinnamon/applets/clip-clear@jehan593)
+to the local applets directory and places it first in the panel's right section.
+It follows the [Windows Clip Clear](https://github.com/jehan593/clip-clear) design.
+Blue means the clipboard has content. Gray means it is empty. Left-click to
+clear it. A green check appears for 1.5 seconds after a confirmed clear.
+
+Hover or right-click for a preview of up to 50 characters, a file name and
+count, or image dimensions when available. By default, clearing also empties
+the X11 primary selection used for middle-click paste. Right-click and turn off
+**Also clear middle-click selection** to keep highlighted text available for pasting.
+
+**Show previews** is on by default. Copied secrets can appear here. Changing
+either switch leaves both selections alone. Clip Clear keeps previews in
+memory and does not manage clipboard history in other apps.
+
+To disable it, right-click and choose **Remove 'Clip Clear'**. Running
+`twk 01` restores the saved panel layout, including Clip Clear.
 
 ### Optional OpenSnitch outbound rules
 
@@ -273,3 +291,7 @@ The installer test uses Bubblewrap to isolate the filesystem and network.
 It substitutes test commands for privilege escalation, package installation,
 system services and desktop settings. The other tests use temporary directories
 and require Bash, Git, Python with tomlkit, and jq.
+
+For Clip Clear, run `bash tests/clip-clear.sh` with Cinnamon, Bubblewrap,
+`xorg-server-xvfb` and `xclip` installed. It starts a separate Cinnamon session
+with a private display, session bus, home directory and clipboard.

@@ -1,0 +1,7 @@
+{
+    "uuid": "clip-clear@jehan593",
+    "name": "Clip Clear",
+    "description": "Preview and clear the current clipboard from the panel.",
+    "author": "jehan593",
+    "max-instances": 1
+}
